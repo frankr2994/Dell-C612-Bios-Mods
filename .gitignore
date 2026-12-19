@@ -1,0 +1,103 @@
+# =============================================================================
+# Unrelated workspace directories, OEM firmware sources & local toolchains
+# =============================================================================
+/AMISCE-Workbench/
+/AMITools/
+/BiosFiles/
+/Dell/
+/edk2-edk2-stable202611/
+/FirmwareDiagnostics/
+/ghidra_12.2_PUBLIC_20261016/
+/IFR/
+/intelsce/
+/SCEHUB-main/
+/SCEWIN/
+/SCEWIN-GUI-main/
+/toolchain/
+/uefitool/
+/v3-v4-Dmi-Peg-Gear-Ratios/
+
+# =============================================================================
+# Unrelated root-level Gigabyte X99 files, proprietary tools & NDA docs
+# =============================================================================
+/AMI.SCEWIN.BIOS.Editor.-.by.RobTech.*
+/amifldrv64.sys
+/ami_aptio_5.x_sce_user_guide_nda.pdf
+/BIOSData.*
+/CLOCK-*.TXT
+/F23c-*
+/GEAR-*.TXT
+/ghidra_12.2_PUBLIC_20261016.zip
+/HANDOFF-*.TXT
+/intelsce.zip
+/IntelSetup-*
+/mb_manual_ga-x99-ud4p_e.pdf
+/parser_debug.log
+/PCIE_3-x4x4.txt
+/PEG Ratio Lock.txt
+/ProcMitAttrib-*
+/SCEHUB-main.zip
+/SCEWIN_64.exe
+/Setup-variables.txt
+/SMBIOS-*.TXT
+/STRAP-*.TXT
+/v4Log.7z
+/Xeon-E5-26xx-v4-BCLK.log
+
+# =============================================================================
+# Private SPI dumps, extracted OEM firmware/ACPI/decompilation & test artifacts
+# =============================================================================
+/build/p1v1/freshbios.bin
+/build/p1v1/freshbios.bin.dump/
+/build/p1v1/freshbios.bin.report.txt
+/build/p1v1/freshbios.bin.guids.csv
+/build/p1v1/old-fit.txt
+/build/p1v1/pe/
+/build/p1v1/decomp/
+/build/p1v1/project/
+/build/p1v1/runs/
+/build/p1v1/DSDT.aml
+/build/p1v1/DSDT.dsl
+
+# Mock/smoke probe builds (keep only production T5810Probe.efi and bin/real/)
+/build/p1v1/bin/smoke/
+/build/p1v1/bin/v3/
+/build/p1v1/bin/v4/
+/build/p1v1/bin/unlocked/
+
+# Local build logs and screenshots
+/build/p1v1/compile-*.txt
+/build/p1v1/*.log
+/build/p1v1/*.png
+
+# Extracted A34 OEM BIOS binary, FFS bodies, raw IFR dumps & bulky manifests
+/build/phase0-A34-v01/T5810-A34-System-BIOS.bin
+/build/phase0-A34-v01/T5810-A34-System-BIOS.bin.dump/
+/build/phase0-A34-v01/*.ffsbody
+/build/phase0-A34-v01/*.ifr.txt
+/build/phase0-A34-v01/SHA256SUMS.txt
+/build/phase0-A34-v01/inventory.txt
+
+# =============================================================================
+# General safety-net patterns
+# =============================================================================
+*.bin
+*.rom
+*.fd
+*.img
+*.ffsbody
+*.aml
+*.dsl
+*.exe
+*.sys
+*.dll
+*.zip
+*.7z
+*.pdf
+*.db
+*.log
+*.ppm
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
