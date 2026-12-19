@@ -8,7 +8,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 
 - **Target Hardware:** Dell Precision T5810 workstation — Intel C612 (Wellsburg) PCH, LGA2011-3 Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`), stock BIOS **A34**, 16 MiB SPI flash (8 MiB BIOS region at SPI `0x800000..0xFFFFFF`, matching A34 PFS payload from `0x8B0000` through end of flash).
 - **Read First Every Session:** Open [`handoff.md`](handoff.md) before making any plan or edit. It holds the current authorized phase, exact production SHA-256 hashes, FFS/DEPEX integration specs, and stop gates.
-- **No Unapproved Phase Jumps:** Only the explicitly authorized offline Stage 5A dry run with pinned inputs may assemble a private copy before physical captures. All other SPI/ROM changes, flashing and real write/apply gate changes require explicit authorization and verified physical T5810 logs.
+- **No Unapproved Phase Jumps:** Only the explicitly authorized offline Stage 5A and 5B dry runs with pinned inputs may assemble a private copy before physical captures. All other SPI/ROM changes, flashing and real write/apply gate changes require explicit authorization and verified physical T5810 logs.
 
 ---
 
@@ -22,8 +22,10 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/p1v2/` | **Active (Phase 1)** | Hardened read-only probe (`ProbePkg/`, `T5810Probe.efi`) and `phase1-static-addendum.md`. |
 | `build/p2v1/` | **Active (Phase 2)** | Shared `ConfigLib/` (`T5810ConfigLib`, linked directly by `p3v1` & `p4v1`), `gen_profile.py` -> `T5810BoardProfile.h` (100 controls), `ec-telemetry-notes.md`. |
 | `build/p3v1/` | **Active (Phase 3)** | Standalone GOP Graphical Setup (`GuiPkg/`, `T5810Gui.efi`, `gen_font.py`; 35.4 KiB LZMA). |
-| `build/p4v1/` | **Active (Phase 4)** | Early DXE driver (`DxePkg/`, `T5810ModInitDxe.efi`, `Harness/`, `phase4-static-notes.md`; 6.2 KiB LZMA). |
-| `build/p5v1/` | **Active (5A offline only)** | [Verification](build/p5v1/Phase5-Verification.md) and [bring-up gates](build/p5v1/HARDWARE-BRINGUP.md). Keep `work/` and `out/` private. Preserve prior phases. |
+| `build/p4v1/` | **Preserved (5A driver)** | Early DXE driver (`DxePkg/`, `T5810ModInitDxe.efi`, `Harness/`, `phase4-static-notes.md`; 6.2 KiB LZMA). |
+| `build/p4v2/` | **Active (5B driver)** | [Production read-only F2 target and OVMF tests](build/p4v2/README.md). Gate defaults off. Stage5B.inf omits the hardware engines. |
+| `build/p5v2/` | **Active (5B offline only)** | [Verification](build/p5v2/Phase5B-Verification.md) and [bring-up](build/p5v2/HARDWARE-BRINGUP.md). No flashing. Keep work/ and out/ private. |
+| `build/p5v1/` | **Preserved (5A)** | [Verification](build/p5v1/Phase5-Verification.md) and [bring-up gates](build/p5v1/HARDWARE-BRINGUP.md). Keep `work/` and `out/` private. Preserve prior phases. |
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
@@ -113,10 +115,28 @@ python build/p5v1/test_verify.py
 
 ---
 
+### Stage 5B offline only
+
+Preserve all earlier packages. The v2 driver shares p2v1 ConfigLib. Rerun
+both v2 suites if the shared library changes in future. Real write gates
+are compile-time locked at zero. Only the stage5b-real target enables
+`T5810_ALLOW_REAL_F2_HOOK=1`. The persistent watchdog is inactive.
+Use the pinned production EFI and keep all harness, mock and SPI files private.
+Stop on any nonzero exit.
+
+```powershell
+python build/p4v2/compile.py real v4 v3 unlocked stage5b-real
+python build/p4v2/run.py
+python build/p4v2/run.py stage5b-real
+python build/p5v2/assemble.py
+python build/p5v2/verify.py
+python build/p5v2/test_verify.py
+```
+
 ## 6. Post-Hardware-Testing Correction Workflow
 
 Once physical Dell Precision T5810 probe runs (`build/p1v2/bin/real/EFI/BOOT/BOOTX64.EFI`) exist:
 1. **Archive Sanitized Logs:** Strip any Service Tag, Asset Tag, MAC, or serials and commit sanitized cold-boot + S3-resume logs under `docs/hardware-runs/` (keep raw `IntelSetup.bin`/`Setup.bin` and full SPI dumps strictly local/untracked).
 2. **Hardware Ground Truth Wins:** Treat live T5810 observations (`MSR 0x13A`, `MSR 0x194[20]`, `MSR 0x610[63]`, PCU MMCFG bus, `PCI0._CRS`, `PwsEc` `0xC9` unit scaling, S3 resume state) as superseding offline static assumptions; update `T5810BoardProfile.h` (`RequiresHardwareValidation` flags) and driver logic accordingly.
 3. **Verify in OVMF First:** Reproduce any bug or hardware calibration update in the mock fixtures and pass the full QEMU/OVMF suite (`0` ASSERTs) before building a new physical test binary.
-4. **Checkpoint & Manifest:** Place new milestone iterations in a clean versioned directory (e.g., `build/p5v2/`), regenerate `SHA256SUMS.txt`, update `handoff.md`, audit `git status`, and commit cleanly.
+4. **Checkpoint & Manifest:** Place new milestone iterations in a clean versioned directory (e.g., `build/p5v3/`), regenerate `SHA256SUMS.txt`, update `handoff.md`, audit `git status`, and commit cleanly.

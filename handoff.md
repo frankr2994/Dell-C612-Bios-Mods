@@ -1,15 +1,23 @@
 # Dell Precision T5810 firmware project handoff
 
-**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Stage 5A offline assembly verified. STOP before hardware use, 5B or 5C.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. Only the pinned 5A dry run was authorized without captures. No hardware was flashed. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Stage 5A approved. Offline Stage 5B built and verified for review. STOP before hardware use or Stage 5C.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. Only the pinned 5A and 5B dry runs were authorized without captures. No hardware was flashed. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
 
-## Stage 5A offline checkpoint
+## Stage 5B offline checkpoint
+
+- [Driver build and OVMF](build/p4v2/README.md), [verification](build/p5v2/Phase5B-Verification.md), [hardware stop and prerequisites](build/p5v2/HARDWARE-BRINGUP.md), [DXE manifest](build/p4v2/SHA256SUMS.txt), [assembly manifest](build/p5v2/SHA256SUMS.txt).
+- `build/p4v2/T5810ModInitDxe-Stage5B.efi` SHA-256 `b05436198ec2e5b9bf06be79dc9cf9a80e9d36d81c4ff8295ce46744b6e675f3`, 21,504 bytes raw / 2,835 EDK2 LZMA. Unchanged Phase 3 GUI. Only `T5810_ALLOW_REAL_F2_HOOK=1` on the production stage5b-real target. Hardware apply, NVRAM, mock and test profile remain zero.
+- Private `build/p5v2/out/T5810-A34-Mod-Stage5B-GuiReadOnly.bin` SHA-256 `a05ef5e109fb822dedbb1467240e689f05f67c9fd1a5184211a6e1b3031d0bea`. Main moved to BIOS +0x24D0E0 (+0x8AF0), identical content. All 12 FVs, 8 pads, 5 microcodes and FIT verified. No new parser warnings.
+- 17 OVMF boots, 174/174 checks, zero ASSERTs. 43 checks exercise the production driver with simulated AMI/FV2 and the production GUI. No persistent watchdog updates, Safe Mode respected. Neither Dell POST nor the assembled ROM has been tested on hardware.
+- No flashing. Require verified stock cold and S3 logs, private backups, recovery testing and new authorization. Active write gates and configurable v3 TBU FIT/microcode and MP late-load work remain deferred.
+
+## Stage 5A offline checkpoint (historical)
 
 - [Verification report](build/p5v1/Phase5-Verification.md) and [hardware runbook](build/p5v1/HARDWARE-BRINGUP.md). Rebuild with `python build/p5v1/assemble.py`, then `python build/p5v1/verify.py` and `python build/p5v1/test_verify.py`. Stop on failure.
 - Private 16 MiB `build/p5v1/out/T5810-A34-Mod-Stage5A-ReadOnly.bin` SHA-256 `384dbdacd5c18c3dfb1f3c16230facff8429b84f37da9de43f7aaf01756ac2a0`. Never flash this dry run. Keep out/ and work/ untracked.
 - Stock and candidate both contain 12 FVs (10 physical and 2 nested), all checksums valid, 8 pads identical. Main container moved by +0x94E8 to BIOS +0x24DAD8 with identical bytes. No direct old-start pointer found. Computed references and hardware dispatch remain unverified.
-- The driver returns before the F2 hook while apply is locked. Stage 5B requires a separately reviewed GUI-only path with both gates still zero. Require verified cold and true S3 evidence, private backups, proven recovery and fresh authorization before proceeding.
+- The 5A driver returns before the F2 hook while apply is locked. The separate 5B driver above implements GUI-only behavior. Require verified cold and true S3 evidence, private backups, proven recovery and fresh authorization before proceeding.
 
-## Ready for Phase 5 (Codex Intake)
+## Ready for Phase 5 (Codex Intake) - original 5A inputs
 
 ### 1. Production Payloads & Combined Dell DXE FV Footprint
 
