@@ -1,0 +1,11 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001A
+  PACKAGE_NAME                   = ConfigLib
+  PACKAGE_GUID                   = 5810D201-C612-4A34-8B2E-202612190001
+  PACKAGE_VERSION                = 2.1
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  T5810ConfigLib|Include/Library/T5810ConfigLib.h

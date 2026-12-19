@@ -7,9 +7,10 @@ Research, static firmware analysis, and offline UEFI probe tooling for the **Del
 | Phase | State | Notes |
 |---|---|---|
 | **Phase 0** — Static & SPI assessment | Complete | A34 PFS extraction verified, FV/module/IFR indices built, historical 16 MiB SPI dump audited read-only. |
-| **Phase 1 (Offline v2)** — Hardened UEFI probe & static completion | Complete | Closed all 4 open static analysis items; hardened `T5810Probe.efi` v2 (`#GP` handler, audited MSRs, SCH5545 SIO discovery, IMC `0x200..0x23C`, DDR4 SPD SPA0/SPA1) verified across all 5 Q35/TCG OVMF runs including `#GP` fault-recovery test. |
+| **Phase 1 (Offline v2)** — Hardened UEFI probe & static completion | Complete | Closed all 4 open static analysis items; hardened `T5810Probe.efi` v2 (`#GP` handler, audited MSRs, SCH5545 SIO discovery, IMC `0x200..0x23C`, DDR4 SPD SPA0/SPA1) verified across all 5 Q35/TCG OVMF runs. |
+| **Phase 2 (Offline v1)** — Config backend, OC watchdog & EC telemetry spec | Complete | Deterministic 100-control `T5810BoardProfile.h`, reusable `T5810ConfigLib` (safety-gated NVRAM session, inverted `C75` polarity, 6-state evaluator, CRC32 `T5810ModConfig`, 3 OC profiles, hard voltage clamps, 2-failure Safe Mode watchdog), `DellEcIo`/`PwsEc` 9-temp/5-fan telemetry spec; 219/219 OVMF checks PASS. |
 | **Hardware probing** | Not started | No physical T5810 run, live variable backup, cold boot log, or S3 resume log exists yet. |
-| **Phase 2+** — Modifications / ROM building | Not authorized | No modified ROM or flash image has been produced or flashed. |
+| **Phase 3+** — GOP GUI / DXE Init / ROM building | Not authorized | STOP gate for review before Phase 3 (`T5810Gui.efi`). Real-hardware NVRAM writes remain disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`). |
 
 See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 
@@ -22,15 +23,20 @@ See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 │   ├── phase1-static-notes.md          # Initial five A34 static analysis investigations
 │   ├── phase0-A34-v01/                 # Phase 0 report, 5,379-record IFR CSV, FFS index, verification
 │   ├── p1v1/                           # Phase 0B SPI assessment & Phase 1 v1 baseline (preserved read-only)
-│   └── p1v2/                           # Hardened Phase 1 v2 (latest)
-│       ├── phase1-static-addendum.md   # Resolved DXE dispatch, F2 routing, SCH5545 & ReBAR/MMIOH analysis
-│       ├── README.md                   # v2 upgrades, build & OVMF reproduce instructions
-│       ├── SHA256SUMS.txt              # Verified SHA-256 manifest for build/p1v2/
-│       ├── compile.py / build.cmd      # EDK2 build scripts for T5810Probe.efi v2
-│       ├── fields.py                   # Generates ProbePkg/Fields.h from IFR-questions.csv
-│       ├── run.py                      # Private Q35/TCG QEMU + OVMF test runner (real, gp, v4, v3, unlocked)
-│       ├── ProbePkg/                   # EDK2 UEFI application source (ProbeMain.c + X64/MsrSafe.nasm)
-│       ├── T5810Probe.efi              # Compiled production v2 read-only probe binary (28,672 B)
+│   ├── p1v2/                           # Hardened Phase 1 v2 (preserved read-only)
+│   │   ├── phase1-static-addendum.md   # Resolved DXE dispatch, F2 routing, SCH5545 & ReBAR/MMIOH analysis
+│   │   ├── README.md / SHA256SUMS.txt
+│   │   ├── compile.py / build.cmd / fields.py / run.py
+│   │   ├── ProbePkg/                   # EDK2 UEFI application source (ProbeMain.c + X64/MsrSafe.nasm)
+│   │   ├── T5810Probe.efi              # Compiled production v2 read-only probe binary (28,672 B)
+│   │   └── bin/real/EFI/BOOT/BOOTX64.EFI
+│   └── p2v1/                           # Offline Phase 2 v1 (latest)
+│       ├── README.md / SHA256SUMS.txt
+│       ├── ec-telemetry-notes.md       # DellEcIo (A48E3FDC), PwsEc (94FBA9BC) & T5810 9-temp/5-fan spec
+│       ├── gen_profile.py              # Deterministic IFR-questions.csv -> T5810BoardProfile.h generator
+│       ├── compile.py / build.cmd / run.py
+│       ├── ConfigLib/                  # Reusable EDK2 package (T5810ConfigLib + T5810ConfigTest)
+│       ├── T5810ConfigTest.efi         # Production write-blocked config test binary (33,280 B)
 │       └── bin/real/EFI/BOOT/BOOTX64.EFI
 ```
 
