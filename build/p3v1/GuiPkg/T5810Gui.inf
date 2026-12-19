@@ -1,0 +1,45 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = T5810Gui
+  FILE_GUID                      = 5810D303-C612-4A34-8B2E-202612190003
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 3.1
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  GopDraw.c
+  Telemetry.c
+  GuiApp.c
+
+[Sources.X64]
+  X64/MsrSafe.nasm
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ConfigLib/ConfigLib.dec
+  GuiPkg/GuiPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib
+  BaseLib
+  BaseMemoryLib
+  IoLib
+  PrintLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  T5810ConfigLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiSimpleTextInputExProtocolGuid
+  gEfiSimplePointerProtocolGuid
+  gEfiCpuArchProtocolGuid
+  gEfiSmbiosProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiPciRootBridgeIoProtocolGuid
+  gEfiHiiDatabaseProtocolGuid
+  gEfiHiiStringProtocolGuid
