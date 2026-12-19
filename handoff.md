@@ -1,6 +1,15 @@
 # Dell Precision T5810 firmware project handoff
 
-**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Stage 5A approved. Offline Stage 5B built and verified for review. STOP before hardware use or Stage 5C.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. Only the pinned 5A and 5B dry runs were authorized without captures. No hardware was flashed. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+**2026-12-19. Stage 5B approved. Stage 5C-NoTBU built and verified offline for review. STOP before WithTBU, hardware use or release upload.** The user waived physical captures only for offline builds and OVMF. No physical Boot Guard reading, stock cold/S3 evidence or verified variable backups are available. No device was flashed.
+
+## Stage 5C-NoTBU offline checkpoint
+
+- [GUI and controls](build/p3v2/README.md), [driver and OVMF](build/p4v3/README.md), [assembly and owner merge](build/p5v3/README.md), [verification report](build/p5v3/Phase5-NoTBU-Verification.md). Manifests for [p3v2](build/p3v2/SHA256SUMS.txt), [p4v3](build/p4v3/SHA256SUMS.txt) and [p5v3](build/p5v3/SHA256SUMS.txt) include local deliverable hashes.
+- `T5810Gui-Active.efi` is 118,272 bytes / 38,091 LZMA, SHA-256 `d9d4ae088b7728f5cf68256b2df4e37b79328d1f9a37c4c80faf88a4f636de2a`. `T5810ModInitDxe-NoTBU.efi` is 33,792 bytes / 9,304 LZMA, SHA-256 `1eb00f6e3ee491cd6d5428013fa49002232eb4c255e9c5b727f285afecc821a1`.
+- NVRAM enabled in both native targets. Hardware apply and F2 enabled in the driver. Both use profile zero without mocks. Runtime identity and store checks permit native writes on a matching machine. Keep offline. The checks cannot confirm captures, backups or recovery.
+- GUI 28/28, DXE 197/197 across 19 driver boots including the 142-check NoTBU group. Zero OVMF ASSERTs. Native targets rejected virtual Q35 writes. Successful apply tests used mocks.
+- Factory-only 8 MiB SHA-256 values are `a5aed45e5ee81d35228d042c134621a4c862e23d332dc66151de34587470c103` (5B) and `a161a7309492b613b746c27eabc6e31d7dcf6d750e0f643b59a5940609d9ca01` (5C). Private 16 MiB 5C SHA-256 `cfbf29d47d9dbc165dbcca9e4352e660ba9e604fafa4be4ccd50c09256c95232`. Factory regions have 13 volumes, private merges 12. All pass. FIT, five microcodes, eight pads and Main contents preserved. Main shifted by 0xA620 on 5C. No new parser warnings.
+- Preserve all earlier packages. The original intake and gate tables below are historical. The [physical prerequisites](build/p5v2/HARDWARE-BRINGUP.md) remain outstanding. No WithTBU work was performed.
 
 ## Stage 5B offline checkpoint
 

@@ -153,3 +153,9 @@ Thumbs.db
 # Phase 4 v2 private build outputs (only reviewed final EFI may be tracked)
 /build/p4v2/bin/
 /build/p4v2/T5810ModInitDxe.efi
+
+# Stage 5C local firmware builds and OVMF fixtures
+/build/p3v2/bin/
+/build/p4v3/bin/
+/build/p3v2/*.efi
+/build/p4v3/*.efi

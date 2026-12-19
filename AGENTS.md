@@ -8,7 +8,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 
 - **Target Hardware:** Dell Precision T5810 workstation — Intel C612 (Wellsburg) PCH, LGA2011-3 Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`), stock BIOS **A34**, 16 MiB SPI flash (8 MiB BIOS region at SPI `0x800000..0xFFFFFF`, matching A34 PFS payload from `0x8B0000` through end of flash).
 - **Read First Every Session:** Open [`handoff.md`](handoff.md) before making any plan or edit. It holds the current authorized phase, exact production SHA-256 hashes, FFS/DEPEX integration specs, and stop gates.
-- **No Unapproved Phase Jumps:** Only the explicitly authorized offline Stage 5A and 5B dry runs with pinned inputs may assemble a private copy before physical captures. All other SPI/ROM changes, flashing and real write/apply gate changes require explicit authorization and verified physical T5810 logs.
+- **Offline exception:** Stage 5A, 5B and the explicitly authorized Stage 5C-NoTBU targets may be built and tested offline without physical captures. The 5C exception covers local active EFI, region and private merge builds plus OVMF only. No flashing, physical execution, release upload or WithTBU work. Require verified T5810 captures, private backups, recovery testing and explicit authorization before hardware use.
 
 ---
 
@@ -26,6 +26,9 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/p4v2/` | **Active (5B driver)** | [Production read-only F2 target and OVMF tests](build/p4v2/README.md). Gate defaults off. Stage5B.inf omits the hardware engines. |
 | `build/p5v2/` | **Active (5B offline only)** | [Verification](build/p5v2/Phase5B-Verification.md) and [bring-up](build/p5v2/HARDWARE-BRINGUP.md). No flashing. Keep work/ and out/ private. |
 | `build/p5v1/` | **Preserved (5A)** | [Verification](build/p5v1/Phase5-Verification.md) and [bring-up gates](build/p5v1/HARDWARE-BRINGUP.md). Keep `work/` and `out/` private. Preserve prior phases. |
+| `build/p3v2/` | **Offline 5C** | [Active GUI](build/p3v2/README.md) and RuntimeChecks.h shared by p4v3. |
+| `build/p4v3/` | **Offline 5C** | [NoTBU driver and OVMF](build/p4v3/README.md). |
+| `build/p5v3/` | **Offline 5C** | [Factory regions, owner merge](build/p5v3/README.md) and [verification](build/p5v3/Phase5-NoTBU-Verification.md). |
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
@@ -68,11 +71,11 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 
 ## 4. Strict Safety Gates & Git / Privacy Rules
 
-- **Hard Compile-Time Gates (Keep `0` Until Physical Logs Exist):**
+- **Default compile-time gates outside the named 5C offline targets**
   - `T5810_ALLOW_REAL_NVRAM_WRITE == 0` (`build/p2v1/ConfigLib/Include/T5810BuildFlags.h`)
   - `T5810_ALLOW_REAL_HW_APPLY == 0` (`build/p4v1/DxePkg/Include/T5810DxeInternal.h`)
   - `T5810_OVMF_MOCK_BUILD == 0` for any binary deployed to physical hardware.
-  - Do not unlock real writes/apply until live T5810 probe logs confirm `MSR 0x13A` Boot Guard status, live variable attributes, cold + S3 register state, and private `IntelSetup.bin`/`Setup.bin` backups.
+  - Keep active EFI and all new binary outputs local. Do not use real writes/apply on hardware until live T5810 probe logs confirm `MSR 0x13A` Boot Guard status, live variable attributes, cold + S3 register state, and private `IntelSetup.bin`/`Setup.bin` backups.
 - **SPI & Board-Data Preservation Rules:**
   - Never modify original ROM/SPI dumps (`Dell/freshbios.bin`).
   - Never replace the `8,302,592`-byte descriptor ME `9.1.45.3000` region with the larger `9,248,768`-byte PFS ME payload.
@@ -132,6 +135,30 @@ python build/p5v2/assemble.py
 python build/p5v2/verify.py
 python build/p5v2/test_verify.py
 ```
+
+### Stage 5C-NoTBU offline exception
+
+Preserve p1v1 through p4v2 and p5v1 through p5v2. Build in the order
+below. Only `active` and `stage5c-notbu` override the shared default
+write flags. Both use unchanged p2v1 ConfigLib. The native snapshot
+check does not establish lab readiness. Stop on error. Retain all five
+microcodes and FIT. Keep generated binaries out of Git.
+
+```powershell
+python build/p3v2/compile.py active real v4 v3 unlocked
+python build/p3v2/run.py
+python build/p4v3/compile.py real v4 v3 unlocked stage5b-real stage5c-notbu
+python build/p4v3/run.py
+python build/p4v3/run.py stage5c-notbu
+python build/p5v3/assemble.py --regions-only
+python build/p5v3/verify.py --regions-only
+python build/p5v3/assemble.py
+python build/p5v3/verify.py
+```
+
+The full verifier includes `test_verify.py` and `privacy.py`. See
+[merge usage](build/p5v3/README.md). The 8 MiB factory template and the
+16 MiB private dump have different FV counts. Never publish an owner merge.
 
 ## 6. Post-Hardware-Testing Correction Workflow
 
