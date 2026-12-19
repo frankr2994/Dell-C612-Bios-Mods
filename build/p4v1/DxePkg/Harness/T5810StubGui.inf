@@ -1,7 +1,7 @@
 [Defines]
   INF_VERSION                    = 0x0001001B
   BASE_NAME                      = T5810StubGui
-  FILE_GUID                      = 5810F001-C612-4A34-9158-10D311C61203
+  FILE_GUID                      = 5810D4E0-C612-4A34-B401-202612190011
   MODULE_TYPE                    = UEFI_APPLICATION
   VERSION_STRING                 = 4.1
   ENTRY_POINT                    = T5810StubGuiEntry

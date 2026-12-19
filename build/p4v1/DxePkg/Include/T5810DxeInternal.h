@@ -24,9 +24,10 @@
 #define T5810_AMI_POST_MANAGER_PROTOCOL_GUID \
   { 0x8A91B1E1, 0x56C7, 0x4ADC, { 0xAB, 0xEB, 0x1C, 0x2C, 0xA1, 0x72, 0x9E, 0xFF } }
 
-// Dedicated FFS File GUID for embedded T5810Gui.efi lookup via FV2::ReadSection.
+// Dedicated production FFS File GUID for embedded T5810Gui.efi lookup via FV2::ReadSection
+// (matches build/p3v1/GuiPkg/T5810Gui.inf FILE_GUID = 5810D303-C612-4A34-8B2E-202612190003).
 #define T5810_GUI_FFS_FILE_GUID \
-  { 0x5810F001, 0xC612, 0x4A34, { 0x91, 0x58, 0x10, 0xD3, 0x11, 0xC6, 0x12, 0x03 } }
+  { 0x5810D303, 0xC612, 0x4A34, { 0x8B, 0x2E, 0x20, 0x26, 0x12, 0x19, 0x00, 0x03 } }
 
 // Live RAM status protocol published by T5810ModInitDxe (zero NVRAM writes in real mode).
 #define T5810_DXE_STATUS_PROTOCOL_GUID \

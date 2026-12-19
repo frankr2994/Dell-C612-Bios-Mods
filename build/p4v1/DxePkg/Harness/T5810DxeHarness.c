@@ -966,6 +966,16 @@ T5810DxeHarnessEntry (
       Check (DxeStat->TbuV3State == T5810_STATE_PENDING, "v3_tbu_scaffold_armed", "Haswell-EP v3 TBU scaffold armed (ucode preserved)");
       Check (mS3Rec.DispatchCount == 1U && mS3Rec.Dispatch2Count == 0U && DxeStat->S3.Ia32MsrRecordCount == 4U,
              "v3_s3_msr_records", "S3 IA32 thunk queued 4 MSRs (0x610 + 3x 0x150), DISPATCH_2=0");
+      {
+        CONST UINT8  *Thunk = (CONST UINT8 *)(UINTN)DxeStat->S3.Ia32ThunkAddress;
+        BOOLEAN      HasPoll150 = (BOOLEAN)(
+          Thunk != NULL &&
+          Thunk[0x00] == 0x60U && Thunk[0x39] == 0x61U && Thunk[0x3C] == 0xC3U &&
+          Thunk[0x1A] == 0x81U && Thunk[0x1B] == 0xF9U && Thunk[0x1C] == 0x50U && Thunk[0x1D] == 0x01U &&
+          Thunk[0x29] == 0x0FU && Thunk[0x2A] == 0x32U && Thunk[0x2B] == 0x85U && Thunk[0x2C] == 0xD2U
+          );
+        Check (HasPoll150, "v3_s3_thunk_poll150", "IA32 NVS thunk preserves regs (pushad/popad/ret) + polls MSR 0x150 RUN_BUSY");
+      }
       SignalReadyToBootEvent ();
       Check (DxeStat->ReadyToBootCleared && DxeStat->BootAttemptCount == 0U,
              "v3_ready_to_boot_clear", "ReadyToBoot cleared BootAttemptCount=0");

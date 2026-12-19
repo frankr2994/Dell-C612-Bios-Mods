@@ -1,6 +1,59 @@
 # Dell Precision T5810 firmware project handoff
 
-**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) complete and verified. Phase 5 (SPI/BIOS ROM assembly & flashing) is NOT yet authorized — STOP GATE FOR USER REVIEW.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. No modified ROM or flash image was produced. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Phase 5 (SPI/BIOS ROM assembly & flashing) is NOT yet started — STOP GATE.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. No modified ROM or flash image was produced. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+
+## Ready for Phase 5 (Codex Intake)
+
+### 1. Production Payloads & Combined Dell DXE FV Footprint
+
+Target volume: **Dell DXE FV (`BDB6C5ED-6BF3-4909-837C-353F6DCBB6A2`, container `D099460A-8CC9-4B05-A5C3-24BCF51BBBCA`)** — **`1,775,000` aligned free bytes (1.69 MiB)**. Do **not** modify or delete anything in the Main DXE FV (`5C60F367-A505-419A-859E-2A4FF6CA6FE5`, `984 B` free).
+
+| Module | Production Path | Dedicated FFS File GUID | FFS File Type | Uncompressed PE32 | EDK2 `LzmaCompress` | SHA-256 (Uncompressed PE32) |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| `T5810Gui.efi` | `build/p3v1/T5810Gui.efi` (`build/p3v1/bin/real/EFI/BOOT/BOOTX64.EFI`) | **`5810D303-C612-4A34-8B2E-202612190003`** | `EFI_FV_FILETYPE_APPLICATION` (`0x09`) | `114,688 B` (`112.0 KiB`) | `36,260 B` (`35.4 KiB`) | `ac08079c953a51ef307f573b901fde4a7368e5557757103c8ccee1f0961950b5` |
+| `T5810ModInitDxe.efi` | `build/p4v1/T5810ModInitDxe.efi` (`build/p4v1/bin/real/T5810ModInitDxe.efi`) | **`5810D4E0-C612-4A34-B401-202612190001`** | `EFI_FV_FILETYPE_DRIVER` (`0x07`) | `28,160 B` (`27.5 KiB`) | `6,303 B` (`6.2 KiB`) | `1764c7e445ea6477a97d1b636806e2308c70c4f569240771d86dfde4576cf8d2` |
+| **Combined (`GUI + DXE`)** | — | — | — | **`142,848 B` (`139.5 KiB`)** | **`42,563 B` (`41.6 KiB`)** | **2.40%** of Dell DXE FV free space (`1,775,000 B`) |
+
+- **Verified GUID linkage:** `HotkeyHook.c` inside production `T5810ModInitDxe.efi` embeds `5810D303-C612-4A34-8B2E-202612190003` (verified binary-present; test-only `T5810StubGui.inf` uses separate GUID `5810D4E0-C612-4A34-B401-202612190011`).
+
+### 2. Exact `DEPEX` & FFS Section Layout for `BDB6C5ED`
+
+Insert both FFS files into the decompressed **Dell DXE FV (`BDB6C5ED`)** and re-compress its outer LZMA GUIDed section (`D099460A-...` inside outer physical FV `4F1C52D3-...` at BIOS `+0x150000`, which has `1,360,632` aligned free bytes). **Zero changes to Main DXE FV (`5C60F367`).**
+
+1. **`T5810ModInitDxe` FFS (`5810D4E0-C612-4A34-B401-202612190001`, type `EFI_FV_FILETYPE_DRIVER` `0x07`):**
+   - `EFI_SECTION_DXE_DEPEX` (`0x13`): `gEfiVariableArchProtocolGuid AND gEfiVariableWriteArchProtocolGuid`
+     - Exact 36-byte compiled DEPEX payload:
+       `02 e268561e8184d411bcf10080c73c8881 02 18f841646263444eb5707dba31dd2453 03 08`
+     - Satisfied immediately by `NVRAMDxe` (Main DXE APRIORI entry 4), guaranteeing dispatch **before** both `PciBus::Start()` (`Bds` step 2) and `ExitPmAuth`/`EndOfDxe` (`Bds` step 21).
+   - `EFI_SECTION_PE32` (`0x10`): `build/p4v1/T5810ModInitDxe.efi` (or wrapped inside `EFI_SECTION_COMPRESSION` / outer FV LZMA).
+   - `EFI_SECTION_USER_INTERFACE` (`0x15`): UTF-16LE `L"T5810ModInitDxe\0"`.
+2. **`T5810Gui` FFS (`5810D303-C612-4A34-8B2E-202612190003`, type `EFI_FV_FILETYPE_APPLICATION` `0x09`):**
+   - **No DEPEX** (application loaded on demand by `HotkeyHook.c` via `Fv2->ReadSection(&gT5810GuiFfsFileGuid, EFI_SECTION_PE32, ...)` -> `LoadImage` -> `StartImage`).
+   - `EFI_SECTION_PE32` (`0x10`): `build/p3v1/T5810Gui.efi` (must be exposed as `EFI_SECTION_PE32` when `Fv2->ReadSection` decompresses the encapsulating FV).
+   - `EFI_SECTION_USER_INTERFACE` (`0x15`): UTF-16LE `L"T5810Gui\0"`.
+
+### 3. Final Static Verdicts & Hardware Validation Flags
+
+- **Cold-boot OC lock (`MSR 0x194` bit 20) — ZERO PEI patches required:** `PlatformCpuPolicy` copies `IntelSetup +0x1271` (`C75`, inverted: `0`=Lock On, `1`=Lock Off) to policy byte `+5`; `PpmInitialize` only sets `MSR 0x194[20]` at `ExitPmAuth` (`Bds` step 21) when `policy[5] == 0`. Neither `UncoreInitPeim` nor `OcInit` sets bit 20. Keeping `IntelSetup +0x14B3 = 0` leaves PEI `OcInit` idle so Early DXE owns OC/FIVR/Power/Ring cleanly under the 2-failure Safe Mode watchdog.
+- **Large BAR / ReBAR — ZERO DSDT or `PciRootBridge` patches expected:** `UncoreInitPeim` already sets a 256 GiB–1 TiB 64-bit MMIOH window (`+0xF75`/`+0xF71`), `PciRootBridge` allocates 64-bit GCD space uncapped when `Setup +0x2A = 1`, and `AcpiPlatform` patches `PCI0._CRS` `FIX8` automatically. Only `Setup +0x2A = 1` + pre-`PciBus` `T5810ModInitDxe` (`ReBarHook.c`) is required.
+- **A34 S3 Boot Script (`S3Save` + `S3Resume` + `BootScriptHide*`) — NO X64 `DISPATCH_2` (`0x09`):** `S3Resume.efi` executes the entire boot script in **32-bit IA32 protected mode** and its `DISPATCH_2` (`0x09`) handler ignores `Context`. `S3Replay.c` uses native `INFORMATION` (`0x0A`), `MEM_WRITE` (`0x02`, Grantley PCU RAPL mirror), `PCI_CONFIG_WRITE` (`0x04`, ReBAR control register), and a NASM/`ndisasm`-verified **61-byte 32-bit IA32 `< 4 GiB` `EfiACPIMemoryNVS` `wrmsr` thunk** registered via `DISPATCH` (`0x08`), which preserves all GP registers (`pushad`/`popad`/`ret`) and executes a bounded 1,000-iteration `RUN_BUSY` (`EDX` bit 31) poll loop after every `MSR 0x150` OC Mailbox write.
+- **Flagged for first-boot & S3 physical T5810 validation before enabling real apply:**
+  1. Confirm on cold + S3 `T5810Probe.efi` capture that `MSR 0x194[20] == 0` and `MSR 0x610[63] == 0` when `IntelSetup +0x1271 = 1` and `Turbo Power Limit Lock = 0`.
+  2. Confirm whether `PpmInitialize` (Main DXE FV `#14`, writes `MSR 0x610` in entry before `ExitPmAuth`) dispatches before or after `T5810ModInitDxe` (Dell DXE FV), and verify Grantley PCU MMCFG bus/offset (`0x8FF0F0E8`/`0x8FF0F0EC` vs live Bus `U` from `CPUBUSNO`) on live hardware.
+  3. Confirm S3 resume cleanly executes the `< 4 GiB` IA32 NVS `wrmsr` thunk (`MSR 0x610`/`0x620`/`0x150` with `RUN_BUSY` poll) and `PCI_CONFIG_WRITE` ReBAR restore across a real S3 sleep/wake cycle (note: if the GPU/root port resets PCIe ExtCap `0x0015` on S3, verify `PCI_CONFIG_WRITE` hits the live bus/dev/fun after link retrain).
+  4. Verify live `DELL_PWS_EC_PROTOCOL` (`94FBA9BC-...`, no-`This` ABI) `0xC9` temperature/fan unit scaling and live `PCI0._CRS` 64-bit MMIOH GCD window.
+  5. Preserve SPI descriptor, ME `9.1.45.3000` (`8,302,592 B` — never substitute the `9,248,768 B` PFS ME), MAC, Service Tag, asset, OA3/MSDM, DVAR, and both NVAR banks; verify FIT table and full SPI readback + external programmer recovery plan before flashing.
+
+### 4. Compile-Time Safety Gates (Keep Locked Until Physical Logs Exist)
+
+| Gate Macro | Location | Current Production (`real`) Value | Policy for Phase 5 |
+| --- | --- | :---: | --- |
+| `T5810_ALLOW_REAL_NVRAM_WRITE` | `build/p2v1/ConfigLib/Include/T5810BuildFlags.h` | **`0`** | Keep `0` in initial Phase 5 ROM/verification builds until physical T5810 probe logs & private `IntelSetup.bin`/`Setup.bin` backups exist. |
+| `T5810_ALLOW_REAL_HW_APPLY` | `build/p4v1/DxePkg/Include/T5810DxeInternal.h` | **`0`** | Keep `0` until physical cold + S3 captures validate MSR/PCU/ReBAR assumptions; first integrated flash boots 100% read-only/pass-through. |
+| `T5810_OVMF_MOCK_BUILD` | `build/p2v1/ConfigLib/Include/T5810BuildFlags.h` | **`0`** | Always `0` for any binary placed in a real ROM. |
+| `T5810_FFLAG_PRE_DXE_MRC_RISK` | `build/p2v1/ConfigLib/Lib/PolicyEval.c` | **Locked** | Keep memory-training overrides locked until a pre-DXE recovery path (CMOS/NVRAM reset or verified PEI guard) is confirmed. |
+
+---
 
 ## Start here
 
@@ -8,8 +61,7 @@
   - [Phase 4 README](build/p4v1/README.md), [Phase 4 static notes (S3 & OC Lock)](build/p4v1/phase4-static-notes.md), and [SHA-256 manifest](build/p4v1/SHA256SUMS.txt)
   - Early DXE driver package [DxePkg](build/p4v1/DxePkg/): [`DxePkg.dsc`](build/p4v1/DxePkg/DxePkg.dsc), [`T5810ModInitDxe.inf`](build/p4v1/DxePkg/T5810ModInitDxe.inf), [`Include/T5810DxeInternal.h`](build/p4v1/DxePkg/Include/T5810DxeInternal.h), [`ModInitMain.c`](build/p4v1/DxePkg/ModInitMain.c), [`HwOps.c`](build/p4v1/DxePkg/HwOps.c), [`S3Replay.c`](build/p4v1/DxePkg/S3Replay.c), [`OcEngine.c`](build/p4v1/DxePkg/OcEngine.c), [`ReBarHook.c`](build/p4v1/DxePkg/ReBarHook.c), [`HotkeyHook.c`](build/p4v1/DxePkg/HotkeyHook.c), [`X64/MsrSafe.nasm`](build/p4v1/DxePkg/X64/MsrSafe.nasm), and OVMF test harness [`Harness/`](build/p4v1/DxePkg/Harness/)
   - Build and 15-boot QEMU/OVMF suite: [`build.cmd`](build/p4v1/build.cmd), [`compile.py`](build/p4v1/compile.py), [`run.py`](build/p4v1/run.py)
-  - Production safety-gated [`T5810ModInitDxe.efi`](build/p4v1/T5810ModInitDxe.efi) (`bin/real/T5810ModInitDxe.efi`): **28,160 B (27.5 KiB)** raw / **6,264 B (6.1 KiB)** EDK2 `LzmaCompress`, SHA-256 `5fd69339b610a17d4ffa333eb700a1107d730cc5007586c49581356dbd021cc4`
-  - **Combined Dell DXE FV footprint (`T5810Gui.efi` + `T5810ModInitDxe.efi`):** **142,848 B (139.5 KiB)** raw / **42,524 B (41.5 KiB)** EDK2 `LzmaCompress` (**2.40%** of the 1.69 MiB / `1,775,000 B` Dell DXE FV free space)
+  - Production safety-gated [`T5810ModInitDxe.efi`](build/p4v1/T5810ModInitDxe.efi) (`bin/real/T5810ModInitDxe.efi`): **28,160 B (27.5 KiB)** raw / **6,303 B (6.2 KiB)** EDK2 `LzmaCompress`, SHA-256 `1764c7e445ea6477a97d1b636806e2308c70c4f569240771d86dfde4576cf8d2`
 - **Offline Phase 3 (`build/p3v1/`, preserved read-only):**
   - [Phase 3 README](build/p3v1/README.md), [SHA-256 manifest](build/p3v1/SHA256SUMS.txt), [GuiPkg](build/p3v1/GuiPkg/), and production [`T5810Gui.efi`](build/p3v1/T5810Gui.efi) (`114,688 B` raw / `36,260 B` LZMA, SHA-256 `ac08079c953a51ef307f573b901fde4a7368e5557757103c8ccee1f0961950b5`)
 - **Offline Phase 2 (`build/p2v1/`, preserved read-only, linked directly by Phases 3 & 4):**
@@ -21,38 +73,12 @@
 
 ## Verified checkpoint
 
-- **SPI & stock A34 identity:** `Dell/freshbios.bin` is the original 16 MiB SPI dump (SHA-256 `f2bb0ebf1419eb87e32f9c2b4a804ba25b721a74439c78d0ef4e349244ae8539`, gitignored). BIOS starts at `800000h`; `8B0000h..end` matches A34. ME manifests report `9.1.45.3000`. Never replace the ME region with the larger PFS update. Preserve MAC, Service Tag, asset, licensing/OA3, DVAR and both NVAR banks.
+- **SPI & stock A34 identity:** `Dell/freshbios.bin` is the original 16 MiB SPI dump (SHA-256 `f2bb0ebf1419eb87e32f9c2b4a804ba25b721a74439c78d0ef4e349244ae8539`, gitignored). BIOS starts at `800000h`; `8B0000h..end` matches A34. ME manifests report `9.1.45.3000`.
 - **Variable stores:** A34 `IntelSetup` (`165Eh` = 5,726 B, VarStoreId `0x1`) and `Setup` (`3F1h` = 1,009 B, VarStoreId `0x2`) share `EC87D643-EBA4-4BB5-A1E5-3F3E36B20DA9`. Custom `T5810ModConfig` uses dedicated project GUID `5810C612-A340-4B2E-9158-10D311C61201`.
-- **Cold-boot OC lock & `OcInit` handoff (Phase 4 verified):** `PlatformCpuPolicy` copies `IntelSetup +0x1271` (`C75`, inverted: `0`=Lock On, `1`=Lock Off) to policy byte `+5`; `PpmInitialize` only sets `MSR 0x194[20]` on `ExitPmAuth` (`Bds` step 21) when `policy[5] == 0`. Neither `UncoreInitPeim` nor `OcInit` sets `MSR 0x194[20]`. **No PEI binary patch is required**; keeping `IntelSetup +0x14B3 = 0` and applying OC/FIVR/Power/Ring from Early DXE keeps every override behind the 2-failure Safe Mode watchdog.
-- **A34 S3 Boot Script architecture (Phase 4 critical finding):** `S3Save` (`26A2481E-...`) + `BootScriptHide*` (SW SMI `0xD6`/`0xD7`) + `S3Resume` (`EFD652CC-...`, IA32 PEI) support standard `IO`/`MEM`/`PCI`/`PCI2`/`SMBUS`/`STALL`/`INFO`/`POLL` opcodes natively. **Critical constraint:** `S3Resume.efi` executes the entire boot script in **32-bit IA32 protected mode** and its `DISPATCH_2` (`0x09`) handler at `0xFFE190AC` jumps to `DISPATCH` (`0x08`, `0xFFE1909C`), **ignoring `Context`** and calling a 32-bit pointer. Therefore `T5810ModInitDxe` never emits X64 `DISPATCH_2` (`0x09`), instead using `INFORMATION` (`0x0A`), `MEM_WRITE` (`0x02`, PCU RAPL mirror), `PCI_CONFIG_WRITE` (`0x04`, ReBAR), and a verified 37-byte **32-bit IA32 `< 4 GiB` NVS `wrmsr` thunk** registered via `DISPATCH` (`0x08`).
-- **FV free-space budgets (never sum):** Physical parent FV `1,360,632` aligned bytes; decompressed Dell DXE FV (`BDB6C5ED`) `1,775,000` bytes (1.69 MiB); main DXE FV (`5C60F367`) `984` bytes. Drivers in Dell DXE FV dispatch before `PciBus::Start()` (`Bds` step 2) and `EndOfDxe`/`ExitPmAuth` (`Bds` step 21).
 - **F2 POST routing & EC Telemetry:** `Bds` step 53 calls `AMI_POST_MANAGER_PROTOCOL` (`8A91B1E1-...`) `vtable[0]`; `AMITSE` reads `SimpleTextInputEx` (`0x0C` = F2, `0x16` = F12). `DELL_PWS_EC_PROTOCOL` (`94FBA9BC-...`) read-only methods (`+0x98`, `+0xA0`, `+0xA8`, `+0xD0`) take `(UINT8 Cat, UINT8 SensorIndex, OUT *Val)` with **no `This` pointer** (9 temps `0..8`, 5 non-contiguous fans `0,2,3,4,6`, 0 EC voltages).
-
-## Offline Phase 4 Deliverables & Proofs (`build/p4v1/`)
-
-1. **Static Analysis (`build/p4v1/phase4-static-notes.md`):**
-   - Decoded all 20 S3 opcodes in `S3Save.efi` + `S3Resume.efi`; caught IA32-only `S3Resume` execution and broken `DISPATCH_2` (`0x09`) `Context` ignore before writing a line of S3 code.
-   - Confirmed `IntelSetup +0x1271 = 1` cleanly prevents `PpmInitialize` from setting `MSR 0x194[20]` with zero PEI patches required.
-2. **`T5810ModInitDxe.efi` (`build/p4v1/DxePkg/`) & Size Budget:**
-   - `real` (production safety-gated, `T5810_ALLOW_REAL_HW_APPLY == 0`): **28,160 B (27.5 KiB)** raw / **6,264 B (6.1 KiB)** EDK2 `LzmaCompress`, SHA-256 `5fd69339b610a17d4ffa333eb700a1107d730cc5007586c49581356dbd021cc4`.
-   - `v4` / `v3` / `unlocked` mocks (gitignored): `33,792 B` raw / `9.0 KiB` LZMA (`9,234 B` / `9,230 B` / `9,238 B`).
-   - Combined `T5810Gui.efi` + `T5810ModInitDxe.efi` compressed footprint: **42,524 B (41.5 KiB)** = **2.40%** of Dell DXE FV free space.
-3. **Automated QEMU/OVMF Suite (`build/p4v1/run.py`, zero `ASSERT` in `debug.txt`, 15 boots, 130/130 checks PASS):**
-   - `real` (`12/12`): Zero HW writes, zero NVRAM/volatile variable writes, zero S3 writes, `AMI_POST_MANAGER_PROTOCOL` untouched.
-   - `v4` + `v4-clamp` (`20/20`): PL1/PL2 + Ring verified, v3 TBU gated off, S3 `INFO(1)+MEM(2)+IA32_DISPATCH(1)` (`<4 GiB`, `DISPATCH_2=0`), `ReadyToBoot` clear; invalid FIVR/TBU rejected (`0` HW writes).
-   - `v3` (`12/12`): PL1/PL2 + MSR `0x150` Core/Ring/SA offsets readback-verified, Haswell-EP v3 TBU scaffold armed (stock ucode preserved), 4 MSRs queued in IA32 NVS thunk.
-   - `unlocked` + `unlocked-clamp` (`19/19`): PL1/PL2 + Ring + 4 FIVR domains + `1225 mV` Core override + ReBAR Auto `16 GiB` + full S3 replay; `-200 mV` rejected by hard `±150 mV` clamp.
-   - `rebar` (`22/22`, 3 boots): Blocked (`LOCKED`) when `Setup +0x2A == 0`; capped `256M -> 4G` (`code 12`) when `ReBarTargetSizeCode=12`; `256M -> 16G` (`code 14`) when `Auto (0)` + S3 `PCI_CONFIG_WRITE`.
-   - `f2-hook` (`25/25`, 3 boots): Plain `F2` launches `T5810StubGui` via `LoadImage`/`StartImage` & clears watchdog; `Shift+F2` and `F1` enter stock `AMITSE`; missing GUI automatically falls through to stock `AMITSE`.
-   - `safemode` (`20/20`, 3 persistent-pflash boots): Boot 1 `att=1`, Boot 2 `att=2`, Boot 3 latches `SafeModeActive=1` and skips OC, FIVR, ReBAR, S3, and `F2` hook (plain `F2` enters stock `AMITSE`).
+- **Automated Phase 4 OVMF Verification (`python build/p4v1/run.py`):** **15 QEMU/OVMF boots, 131/131 checks PASS, 0 OVMF ASSERTs** (`real` 12/12, `v4`+`v4-clamp` 20/20, `v3` 13/13 including IA32 thunk `pushad`/`popad`/`ret` + `MSR 0x150` `RUN_BUSY` poll byte verification, `unlocked`+`unlocked-clamp` 19/19, `rebar` 22/22, `f2-hook` 25/25, 3-boot persistent-pflash `safemode` 20/20).
 
 ## GitHub repo hygiene
 
 - Remote: `https://github.com/frankr2994/Dell-C612-Bios-Mods.git` (`main`).
 - Audited `.gitignore` strictly excludes all SPI/BIOS dumps (`Dell/`, `*.bin`, `*.rom`, `*.fd`, `*.img`, `*.exe`), machine-specific exports, `decomp/`, `pe/`, `project/`, `DSDT.*`, raw `*.ifr.txt`, `runs/`, `screenshots/`, `toolchain/`, mock/test/harness builds (`build/p1v*`..`build/p4v*`), build logs, `*.png`/`*.ppm`, NDA PDFs, and unrelated Gigabyte X99 / `BIOSData` files. Zero sensitive files are tracked.
-
-## Resume gate
-
-**STOP FOR USER REVIEW BEFORE PHASE 5.** Offline Phases 1–4 are complete and verified. Next authorized step (only after explicit user approval) is:
-- **Physical T5810 read-only capture** using `build/p1v2/bin/real/` (`T5810Probe.efi`, cold + S3 resume logs + private `IntelSetup.bin`/`Setup.bin` backups + live EC `0xC9` calibration) and optional read-only GUI inspection using `build/p3v1/bin/real/` (`T5810Gui.efi`), followed by
-- **Phase 5 (SPI/BIOS ROM Assembly & Recovery Verification):** Only after matched SPI dumps, physical hardware logs, and explicit user authorization.

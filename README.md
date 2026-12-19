@@ -10,7 +10,7 @@ Research, static firmware analysis, and offline UEFI tooling for the **Dell Prec
 | **Phase 1 (Offline v2)** — Hardened UEFI probe & static completion | Complete | Closed all 4 open static analysis items; hardened `T5810Probe.efi` v2 (`#GP` handler, audited MSRs, SCH5545 SIO discovery, IMC `0x200..0x23C`, DDR4 SPD SPA0/SPA1) verified across all 5 Q35/TCG OVMF runs. |
 | **Phase 2 (Offline v1)** — Config backend, OC watchdog & EC telemetry spec | Complete | Deterministic 100-control `T5810BoardProfile.h`, reusable `T5810ConfigLib` (safety-gated NVRAM session, inverted `C75` polarity, 6-state evaluator, CRC32 `T5810ModConfig`, 3 OC profiles, hard voltage clamps, 2-failure Safe Mode watchdog), `DellEcIo`/`PwsEc` 9-temp/5-fan telemetry spec; 219/219 OVMF checks PASS. |
 | **Phase 3 (Offline v1)** — Compact Native GOP Graphical Setup (`T5810Gui.efi`) | Complete | Standalone double-buffered GOP UI (`1280x720`, 8×16 bitmap font, keyboard + mouse, 6 tabs, Inspector, `F10` Diff & `F9` OC Profiles/Watchdog modals, live HII & `PwsEc` telemetry). Production `real` build is **112.0 KiB raw / 35.4 KiB LZMA** (< 300 KiB budget) and strictly read-only; 22/22 OVMF visual & functional checks PASS (16 PNGs verified). |
-| **Phase 4 (Offline v1)** — Early DXE Driver (`T5810ModInitDxe.efi`) | Complete | Early `DXE_DRIVER` for Dell DXE FV (`BDB6C5ED`): 2-failure Safe Mode watchdog, pre-lock MSR `0x610`/`0x620`/`0x150` + Haswell-EP v3 TBU scaffold, A34-verified S3 Boot Script replay (`INFO` + `MEM_WRITE` + `PCI_CONFIG_WRITE` + `<4 GiB` IA32 NVS thunk; zero broken `DISPATCH_2`), pre-`PciBus` ExtCap `0x0015` ReBAR gated on `Setup +0x2A`, and zero-patch `AMI_POST_MANAGER_PROTOCOL` `F2` hook with `Shift+F2`/`F1` + fail-safe stock fallback. Production `real` build is **27.5 KiB raw / 6.1 KiB LZMA** (combined GUI+DXE **41.5 KiB LZMA = 2.40%** of Dell DXE FV free space); **15 boots / 130/130 OVMF checks PASS**, 0 ASSERTs. |
+| **Phase 4 (Offline v1)** — Early DXE Driver (`T5810ModInitDxe.efi`) | Complete | Early `DXE_DRIVER` for Dell DXE FV (`BDB6C5ED`): 2-failure Safe Mode watchdog, pre-lock MSR `0x610`/`0x620`/`0x150` + Haswell-EP v3 TBU scaffold, A34-verified S3 Boot Script replay (`INFO` + `MEM_WRITE` + `PCI_CONFIG_WRITE` + 61-byte `<4 GiB` IA32 NVS thunk with `MSR 0x150` `RUN_BUSY` poll; zero broken `DISPATCH_2`), pre-`PciBus` ExtCap `0x0015` ReBAR gated on `Setup +0x2A`, and zero-patch `AMI_POST_MANAGER_PROTOCOL` `F2` hook (`5810D303-...`) with `Shift+F2`/`F1` + fail-safe stock fallback. Production `real` build is **27.5 KiB raw / 6.2 KiB LZMA** (combined GUI+DXE **41.6 KiB LZMA = 2.40%** of Dell DXE FV free space); **15 boots / 131/131 OVMF checks PASS**, 0 ASSERTs. |
 | **Hardware probing** | Not started | No physical T5810 run, live variable backup, cold boot log, or S3 resume log exists yet. |
 | **Phase 5** — SPI/BIOS ROM assembly & flashing | Not authorized | STOP gate for review before Phase 5. Real-hardware NVRAM writes and hardware apply remain hard-disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). |
 
@@ -50,7 +50,7 @@ See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 │       ├── README.md / phase4-static-notes.md / SHA256SUMS.txt
 │       ├── compile.py / build.cmd / run.py
 │       ├── DxePkg/                     # Early DXE driver (ModInitMain, HwOps, S3Replay, OcEngine, ReBarHook, HotkeyHook) + OVMF Harness
-│       ├── T5810ModInitDxe.efi         # Production safety-gated DXE driver (28,160 B raw / 6,264 B LZMA)
+│       ├── T5810ModInitDxe.efi         # Production safety-gated DXE driver (28,160 B raw / 6,303 B LZMA)
 │       └── bin/real/T5810ModInitDxe.efi
 ```
 
@@ -60,7 +60,7 @@ See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 - **Total DXE dispatch order**: `DxeCore` dispatches all DXE drivers in both Dell DXE FV (`BDB6C5ED`, **1.69 MiB free**) and Main DXE FV (`5C60F367`, `984` B free) before `Bds` runs `ConnectRootBridgeHandlesBeforeEndOfDxe` (`PciBus::Start()`) and `SignalExitPmAuthProtocolEvent` (`EndOfDxe`). Drivers placed in Dell DXE FV are guaranteed to run before `PciBus` BAR sizing and `EndOfDxe`.
 - **Exact `F2` POST routing**: `Bds` (`HandoffToTse`) calls `AMITSE`'s `AMI_POST_MANAGER_PROTOCOL` (`8A91B1E1-56C7-4ADC-ABEB-1C2CA1729EFF`) `vtable[0]`, which polls `EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL` (`F2` = `0x0C` -> Setup, `F12` = `0x16` -> Boot Menu). Wrapping this protocol / `ReadKeyStrokeEx` from a Dell DXE FV driver needs zero binary patches to `Bds` or `AMITSE` and preserves a stock Setup fallback key.
 - **OC lock (`MSR 0x194` bit 20)**: `PpmInitialize` sets bit 20 on `ExitPmAuth` using `IntelSetup +0x1271` (QID `C75`, **0 = lock enabled, 1 = lock disabled**, inverse to MSR bit 20). Setting `IntelSetup +0x1271 = 1` prevents locking on cold boot with **zero PEI binary patches required**.
-- **A34 S3 Boot Script**: `S3Save` + `BootScriptHide*` + `S3Resume` execute the S3 boot script in **32-bit IA32 protected mode** (`DISPATCH_2` `0x09` ignores `Context` and calls a 32-bit pointer). `T5810ModInitDxe` avoids X64 `DISPATCH_2` completely and uses `INFORMATION` (`0x0A`), `MEM_WRITE` (`0x02`), `PCI_CONFIG_WRITE` (`0x04`), and a verified 37-byte `< 4 GiB` IA32 NVS `wrmsr` thunk via `DISPATCH` (`0x08`).
+- **A34 S3 Boot Script**: `S3Save` + `BootScriptHide*` + `S3Resume` execute the S3 boot script in **32-bit IA32 protected mode** (`DISPATCH_2` `0x09` ignores `Context` and calls a 32-bit pointer). `T5810ModInitDxe` avoids X64 `DISPATCH_2` completely and uses `INFORMATION` (`0x0A`), `MEM_WRITE` (`0x02`), `PCI_CONFIG_WRITE` (`0x04`), and a NASM-verified 61-byte `< 4 GiB` IA32 NVS `wrmsr` thunk (with bounded `MSR 0x150` `RUN_BUSY` polling) via `DISPATCH` (`0x08`).
 - **`SCH5545` Super I/O & EC**: Has no legacy bank-switched SIO HWM ADC; thermal/fan control is owned by the SCH5545 8051 EC firmware via `DellEcIo` (`A48E3FDC-...`, I/O `0x910`/`0x911`) and `PwsEc` (`94FBA9BC-...`, EC cmd `0xC9`: 9 temps `0..8`, 5 non-contiguous fans `0,2,3,4,6`, 0 EC voltage probes). CPU/package thermals and VID are read via `#GP`-guarded MSRs (`0x198`/`0x1A2`/`0x19C`/`0x1B1`).
 - **Large BAR / ReBAR**: `UncoreInitPeim` already configures a 256 GiB (up to 1 TiB) 64-bit MMIOH window (`+0xF75`, `+0xF71`), `PciRootBridge` does uncapped 64-bit top-down GCD allocation when `Setup +0x2A = 1`, and `AcpiPlatform` patches `PCI0._CRS` `FIX8` automatically. Stock `PciBus` lacks ExtCap `0x0015` (ReBAR), so ReBAR needs `Setup +0x2A = 1` plus a pre-`PciBus` DXE driver in Dell DXE FV (no DSDT or `PciRootBridge` patch expected).
 
@@ -72,13 +72,13 @@ Prerequisites (local toolchain excluded from Git): Visual Studio 2022 Community,
 # Build all 4 DXE targets + OVMF harness & verify combined Dell DXE FV LZMA budget
 python build/p4v1/compile.py real v4 v3 unlocked
 
-# Run automated 15-boot QEMU/OVMF suite (130 checks: real, v4, v3, unlocked, rebar, f2-hook, 3-boot safemode)
+# Run automated 15-boot QEMU/OVMF suite (131 checks: real, v4, v3, unlocked, rebar, f2-hook, 3-boot safemode)
 python build/p4v1/run.py
 ```
 
 Production `build/p4v1/T5810ModInitDxe.efi` (`bin/real/T5810ModInitDxe.efi`) SHA-256:
 ```text
-5fd69339b610a17d4ffa333eb700a1107d730cc5007586c49581356dbd021cc4
+1764c7e445ea6477a97d1b636806e2308c70c4f569240771d86dfde4576cf8d2
 ```
 
 ## Safety & Privacy Policy
