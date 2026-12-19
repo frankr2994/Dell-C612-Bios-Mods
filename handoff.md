@@ -1,6 +1,13 @@
 # Dell Precision T5810 firmware project handoff
 
-**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Phase 5 (SPI/BIOS ROM assembly & flashing) is NOT yet started — STOP GATE.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. No modified ROM or flash image was produced. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+**Updated on 2026-12-19. Phase 0 approved. Offline Phase 1 (`build/p1v2/`) approved. Offline Phase 2 (`build/p2v1/`) approved. Offline Phase 3 (`build/p3v1/`) approved. Offline Phase 4 (`build/p4v1/`, `T5810ModInitDxe.efi`) audited, verified (15 boots / 131/131 OVMF checks PASS), and approved for Codex intake. Stage 5A offline assembly verified. STOP before hardware use, 5B or 5C.** No physical T5810 hardware capture, real runtime variable backups, cold boot measurements, or S3 measurements exist yet. Only the pinned 5A dry run was authorized without captures. No hardware was flashed. Real-hardware writes/apply remain strictly disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). `build/p1v1/`, `build/p1v2/`, `build/p2v1/`, `build/p3v1/`, and all original ROM/SPI files remain untouched.
+
+## Stage 5A offline checkpoint
+
+- [Verification report](build/p5v1/Phase5-Verification.md) and [hardware runbook](build/p5v1/HARDWARE-BRINGUP.md). Rebuild with `python build/p5v1/assemble.py`, then `python build/p5v1/verify.py` and `python build/p5v1/test_verify.py`. Stop on failure.
+- Private 16 MiB `build/p5v1/out/T5810-A34-Mod-Stage5A-ReadOnly.bin` SHA-256 `384dbdacd5c18c3dfb1f3c16230facff8429b84f37da9de43f7aaf01756ac2a0`. Never flash this dry run. Keep out/ and work/ untracked.
+- Stock and candidate both contain 12 FVs (10 physical and 2 nested), all checksums valid, 8 pads identical. Main container moved by +0x94E8 to BIOS +0x24DAD8 with identical bytes. No direct old-start pointer found. Computed references and hardware dispatch remain unverified.
+- The driver returns before the F2 hook while apply is locked. Stage 5B requires a separately reviewed GUI-only path with both gates still zero. Require verified cold and true S3 evidence, private backups, proven recovery and fresh authorization before proceeding.
 
 ## Ready for Phase 5 (Codex Intake)
 
