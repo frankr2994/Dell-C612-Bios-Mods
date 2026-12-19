@@ -29,8 +29,10 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/p3v2/` | **Offline 5C (Frozen)** | [Active GUI](build/p3v2/README.md) and RuntimeChecks.h shared by p4v3 & p4v4. |
 | `build/p4v3/` | **Offline 5C-NoTBU (Frozen)** | [NoTBU driver and OVMF](build/p4v3/README.md). |
 | `build/p5v3/` | **Offline 5C-NoTBU (Frozen)** | [Factory regions, owner merge](build/p5v3/README.md) and [verification](build/p5v3/Phase5-NoTBU-Verification.md). |
-| `build/p4v4/` | **Offline 5C-WithTBU** | [WithTBU driver, OVMF, offline config editor](build/p4v4/README.md) and [static audit](build/p4v4/tbu-static-notes.md). |
-| `build/p5v4/` | **Offline 5C-WithTBU** | [WithTBU 8M/16M builder](build/p5v4/README.md), [verification](build/p5v4/Phase5-WithTBU-Verification.md), and [bring-up](build/p5v4/HARDWARE-BRINGUP.md). |
+| `build/p4v4/` | **Offline 5C-WithTBU (Frozen)** | [WithTBU driver, OVMF, offline config editor](build/p4v4/README.md) and [static audit](build/p4v4/tbu-static-notes.md). |
+| `build/p5v4/` | **Offline 5C-WithTBU (Frozen)** | [Initial WithTBU 8M/16M builder](build/p5v4/README.md), [verification](build/p5v4/Phase5-WithTBU-Verification.md), and [bring-up](build/p5v4/HARDWARE-BRINGUP.md). |
+| `build/p3v3/` | **Offline 5C-WithTBU (Active GUI)** | [Interactive-TBU Active GUI](build/p3v3/README.md) (`49/49` OVMF checks; resolves `p3v2` TBU flag clearing). |
+| `build/p5v5/` | **Offline 5C-WithTBU (Latest ROM)** | [Repacked WithTBU 8M/16M builder (`p3v3`+`p4v4`)](build/p5v5/README.md), [verification](build/p5v5/Phase5-WithTBU-GuiFix-Verification.md), and [bring-up](build/p5v5/HARDWARE-BRINGUP.md). |
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
@@ -184,10 +186,33 @@ python build/p5v4/verify.py
 ```
 
 For offline TBU flag toggling on raw v0201 `T5810ModConfig` payloads
-(workaround while frozen `p3v2` GUI clears `TbuV3Enabled` on edits):
+(legacy workaround for frozen `p3v2` GUI):
 `python build/p4v4/tbu_profile.py on|off <in.bin> <out.bin>`. See
 [build/p5v4/README.md](build/p5v4/README.md) and
 [build/p5v4/HARDWARE-BRINGUP.md](build/p5v4/HARDWARE-BRINGUP.md).
+
+### Stage 5C-WithTBU (GUI Fix — `p3v3` + `p5v5`) offline exception
+
+Preserve `p1v1` through `p4v4` and `p5v1` through `p5v4`. Pairs updated
+`build/p3v3/T5810Gui-Active.efi` (interactive locked-v3 `TbuV3Enabled`
+control, `MSR 0x8B` readout, and C3/C6 stability warnings) with frozen
+`build/p4v4/T5810ModInitDxe-WithTBU.efi` and relocated stock `0x306F2`
+microcode. Stop on error. Keep generated binaries out of Git. Images are
+*offline-verified / pending physical T5810 bench testing* — no flashing or
+GitHub Release upload.
+
+```powershell
+python build/p3v3/compile.py active real v4 v3 unlocked
+python build/p3v3/run.py
+python build/p5v5/assemble.py --regions-only
+python build/p5v5/verify.py --regions-only
+python build/p5v5/assemble.py
+python build/p5v5/verify.py
+```
+
+See [build/p3v3/README.md](build/p3v3/README.md),
+[build/p5v5/README.md](build/p5v5/README.md), and
+[build/p5v5/HARDWARE-BRINGUP.md](build/p5v5/HARDWARE-BRINGUP.md).
 
 ## 6. Post-Hardware-Testing Correction Workflow
 

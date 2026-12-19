@@ -162,3 +162,5 @@ Thumbs.db
 
 /build/p4v4/bin/
 /build/p4v4/*.efi
+/build/p3v3/bin/
+/build/p3v3/*.efi
