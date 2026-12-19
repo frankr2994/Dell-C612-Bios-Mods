@@ -59,16 +59,21 @@
 /build/p1v1/DSDT.aml
 /build/p1v1/DSDT.dsl
 
-# Mock/smoke probe builds (keep only production T5810Probe.efi and bin/real/)
-/build/p1v1/bin/smoke/
-/build/p1v1/bin/v3/
-/build/p1v1/bin/v4/
-/build/p1v1/bin/unlocked/
+# Mock/smoke/test probe builds (keep only production T5810Probe.efi and bin/real/)
+/build/p1v*/bin/smoke/
+/build/p1v*/bin/v3/
+/build/p1v*/bin/v4/
+/build/p1v*/bin/unlocked/
+/build/p1v*/bin/gp/
 
-# Local build logs and screenshots
-/build/p1v1/compile-*.txt
-/build/p1v1/*.log
-/build/p1v1/*.png
+# Private test runs, decompilation, PE dumps, Ghidra projects & build logs
+/build/p1v*/runs/
+/build/p1v*/decomp/
+/build/p1v*/pe/
+/build/p1v*/project/
+/build/p1v*/compile-*.txt
+/build/p1v*/*.log
+/build/p1v*/*.png
 
 # Extracted A34 OEM BIOS binary, FFS bodies, raw IFR dumps & bulky manifests
 /build/phase0-A34-v01/T5810-A34-System-BIOS.bin
