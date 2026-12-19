@@ -73,6 +73,14 @@
 /build/p3v*/bin/v4/
 /build/p3v*/bin/unlocked/
 /build/p3v*/bin/mock/
+/build/p4v*/bin/v3/
+/build/p4v*/bin/v4/
+/build/p4v*/bin/unlocked/
+/build/p4v*/bin/safemode/
+/build/p4v*/bin/rebar/
+/build/p4v*/bin/f2-hook/
+/build/p4v*/bin/mock/
+/build/p4v*/bin/harness/
 
 # Private test runs, decompilation, PE dumps, Ghidra projects & build logs
 /build/p1v*/runs/
@@ -96,6 +104,13 @@
 /build/p3v*/*.log
 /build/p3v*/*.png
 /build/p3v*/tmp/
+/build/p4v*/runs/
+/build/p4v*/decomp/
+/build/p4v*/pe/
+/build/p4v*/compile-*.txt
+/build/p4v*/*.log
+/build/p4v*/*.png
+/build/p4v*/tmp/
 
 # Extracted A34 OEM BIOS binary, FFS bodies, raw IFR dumps & bulky manifests
 /build/phase0-A34-v01/T5810-A34-System-BIOS.bin
