@@ -8,7 +8,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 
 - **Target Hardware:** Dell Precision T5810 workstation — Intel C612 (Wellsburg) PCH, LGA2011-3 Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`), stock BIOS **A34**, 16 MiB SPI flash (8 MiB BIOS region at SPI `0x800000..0xFFFFFF`, matching A34 PFS payload from `0x8B0000` through end of flash).
 - **Read First Every Session:** Open [`handoff.md`](handoff.md) before making any plan or edit. It holds the current authorized phase, exact production SHA-256 hashes, FFS/DEPEX integration specs, and stop gates.
-- **Offline exception:** Stage 5A, 5B and the explicitly authorized Stage 5C-NoTBU targets may be built and tested offline without physical captures. The 5C exception covers local active EFI, region and private merge builds plus OVMF only. No flashing, physical execution, release upload or WithTBU work. Require verified T5810 captures, private backups, recovery testing and explicit authorization before hardware use.
+- **Offline exception:** Stage 5A, 5B, and the explicitly authorized Stage 5C-NoTBU and Stage 5C-WithTBU targets may be built and tested offline without physical captures. The 5C exception covers local active EFI, region and private merge builds plus OVMF only. Built images are **offline-verified / pending physical T5810 bench testing**. No flashing, physical execution, or release upload. Require verified T5810 captures, private backups, recovery testing and explicit authorization before hardware use.
 
 ---
 
@@ -26,9 +26,11 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/p4v2/` | **Active (5B driver)** | [Production read-only F2 target and OVMF tests](build/p4v2/README.md). Gate defaults off. Stage5B.inf omits the hardware engines. |
 | `build/p5v2/` | **Active (5B offline only)** | [Verification](build/p5v2/Phase5B-Verification.md) and [bring-up](build/p5v2/HARDWARE-BRINGUP.md). No flashing. Keep work/ and out/ private. |
 | `build/p5v1/` | **Preserved (5A)** | [Verification](build/p5v1/Phase5-Verification.md) and [bring-up gates](build/p5v1/HARDWARE-BRINGUP.md). Keep `work/` and `out/` private. Preserve prior phases. |
-| `build/p3v2/` | **Offline 5C** | [Active GUI](build/p3v2/README.md) and RuntimeChecks.h shared by p4v3. |
-| `build/p4v3/` | **Offline 5C** | [NoTBU driver and OVMF](build/p4v3/README.md). |
-| `build/p5v3/` | **Offline 5C** | [Factory regions, owner merge](build/p5v3/README.md) and [verification](build/p5v3/Phase5-NoTBU-Verification.md). |
+| `build/p3v2/` | **Offline 5C (Frozen)** | [Active GUI](build/p3v2/README.md) and RuntimeChecks.h shared by p4v3 & p4v4. |
+| `build/p4v3/` | **Offline 5C-NoTBU (Frozen)** | [NoTBU driver and OVMF](build/p4v3/README.md). |
+| `build/p5v3/` | **Offline 5C-NoTBU (Frozen)** | [Factory regions, owner merge](build/p5v3/README.md) and [verification](build/p5v3/Phase5-NoTBU-Verification.md). |
+| `build/p4v4/` | **Offline 5C-WithTBU** | [WithTBU driver, OVMF, offline config editor](build/p4v4/README.md) and [static audit](build/p4v4/tbu-static-notes.md). |
+| `build/p5v4/` | **Offline 5C-WithTBU** | [WithTBU 8M/16M builder](build/p5v4/README.md), [verification](build/p5v4/Phase5-WithTBU-Verification.md), and [bring-up](build/p5v4/HARDWARE-BRINGUP.md). |
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
@@ -159,6 +161,33 @@ python build/p5v3/verify.py
 The full verifier includes `test_verify.py` and `privacy.py`. See
 [merge usage](build/p5v3/README.md). The 8 MiB factory template and the
 16 MiB private dump have different FV counts. Never publish an owner merge.
+
+### Stage 5C-WithTBU offline exception
+
+Preserve `p1v1` through `p4v3` and `p5v1` through `p5v3`. Uses unchanged
+`build/p2v1/ConfigLib`, `build/p3v2/RuntimeChecks.h`, and frozen
+`build/p3v2/T5810Gui-Active.efi`. Compacts the 4 surviving early
+microcodes (preserving Broadwell-EP `0x406F1` and Startup ACM in FIT) and
+relocates stock `0x306F2` into Dell DXE FV (`BDB6C5ED`) under
+`5810C306-C612-4A34-B404-202612190004` for BSP+AP `MSR 0x79` late-load.
+Stop on error. Keep generated binaries out of Git. Images are
+*offline-verified / pending physical T5810 bench testing* — no flashing or
+GitHub Release upload.
+
+```powershell
+python build/p4v4/compile.py
+python build/p4v4/run.py
+python build/p5v4/assemble.py --regions-only
+python build/p5v4/verify.py --regions-only
+python build/p5v4/assemble.py
+python build/p5v4/verify.py
+```
+
+For offline TBU flag toggling on raw v0201 `T5810ModConfig` payloads
+(workaround while frozen `p3v2` GUI clears `TbuV3Enabled` on edits):
+`python build/p4v4/tbu_profile.py on|off <in.bin> <out.bin>`. See
+[build/p5v4/README.md](build/p5v4/README.md) and
+[build/p5v4/HARDWARE-BRINGUP.md](build/p5v4/HARDWARE-BRINGUP.md).
 
 ## 6. Post-Hardware-Testing Correction Workflow
 
