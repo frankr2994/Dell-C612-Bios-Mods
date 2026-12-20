@@ -1,5 +1,9 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-20 · T7810 Phase 0 static audit
+
+**STOP for owner review before T7810 porting, ROM assembly or hardware execution.** [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) and [verification](build/t7810-phase0/Verification.md) record the findings from the local programmer dump and A34 factory payload. The dump matches the update from SPI `0x8B0000` onward. All 150 T5810 v2 controls match, and the T7810 stock PCIe slot paths lead through IIO 0 or the PCH. Both firmware builds emit board code 7. T7810 adds CPU 2 EC telemetry and needs package-aware OC, TBU and S3 handling. The recommendation is a shared C612 stack with explicit board profiles. The T5810 `p5v6` authorization gate remains in effect.
+
 ## 2026-12-20 · Offline PCIe slots & gated NVMe complete (Ready for `p5v6` — Pending Authorization)
 
 **STOP before any `p5v6` ROM assembly, hardware execution, flashing, or release without separate authorization.** The latest assembled ROM remains the frozen **`p5v5`** (`Stage 5C-WithTBU` GUI Fix) described below. All `p1v1`–`p5v5`, `phase0-A34-v01`, and original SPI/ROM (`Dell/freshbios.bin`) files remain completely untouched. Built binaries remain write-locked (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`, `T5810_ALLOW_REAL_F2_HOOK == 0`) and local/gitignored. Leave the older untracked `docs/firmware/ec-fan-control-audit.md` separate.

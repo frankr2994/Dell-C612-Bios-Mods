@@ -174,3 +174,15 @@ Thumbs.db
 /build/p4v5/bin/
 /build/p4v5/*.efi
 /build/p4v5/NvmeUpstream/
+
+# T7810 Phase 0 publishes only reviewed Markdown and CSV. Keep all private
+# firmware, raw reports and decompilations under the ignored work/ directory.
+/build/t7810-phase0/*
+!/build/t7810-phase0/Phase0-T7810.md
+!/build/t7810-phase0/Verification.md
+!/build/t7810-phase0/IFR-questions.csv
+!/build/t7810-phase0/control-delta.csv
+!/build/t7810-phase0/firmware-volumes.csv
+!/build/t7810-phase0/modules.csv
+!/build/t7810-phase0/pcie-slots.csv
+!/build/t7810-phase0/ec-telemetry.csv
