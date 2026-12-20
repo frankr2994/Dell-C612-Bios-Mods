@@ -20,7 +20,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/phase0-A34-v01/` | **Read-Only Baseline** | Static A34 baseline: `Phase0.md`, `IFR-questions.csv` (5,379 rows), `modules.csv` (FFS map). |
 | `build/p1v1/` | **Archived / Superseded** | Do **not** edit code here. Reference only for `Phase0B.md`, `spi-evidence.txt`, `nvar-index.csv`. |
 | `build/p1v2/` | **Active (Phase 1)** | Hardened read-only probe (`ProbePkg/`, `T5810Probe.efi`) and `phase1-static-addendum.md`. |
-| `build/p2v1/` | **Active (Phase 2)** | Shared `ConfigLib/` (`T5810ConfigLib`, linked directly by `p3v1` & `p4v1`), `gen_profile.py` -> `T5810BoardProfile.h` (100 controls), `ec-telemetry-notes.md`. |
+| `build/p2v1/` | **Active (Phase 2)** | Shared `ConfigLib/` for `p3v1`–`p3v3` and `p4v1`–`p4v4`, `gen_profile.py` -> `T5810BoardProfile.h` (100 controls), `ec-telemetry-notes.md`. |
 | `build/p3v1/` | **Active (Phase 3)** | Standalone GOP Graphical Setup (`GuiPkg/`, `T5810Gui.efi`, `gen_font.py`; 35.4 KiB LZMA). |
 | `build/p4v1/` | **Preserved (5A driver)** | Early DXE driver (`DxePkg/`, `T5810ModInitDxe.efi`, `Harness/`, `phase4-static-notes.md`; 6.2 KiB LZMA). |
 | `build/p4v2/` | **Active (5B driver)** | [Production read-only F2 target and OVMF tests](build/p4v2/README.md). Gate defaults off. Stage5B.inf omits the hardware engines. |
@@ -36,7 +36,8 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
-- **Single source (shared via `PACKAGES_PATH`):** `build/p2v1/ConfigLib/` is linked directly by both `build/p3v1/GuiPkg/GuiPkg.dsc` and `build/p4v1/DxePkg/DxePkg.dsc`. Changes in `p2v1/ConfigLib/` affect `p2v1`, `p3v1`, and `p4v1` simultaneously — always recompile and re-run all three OVMF suites if `ConfigLib` changes.
+- **Shared ConfigLib.** All GUI packages (`p3v1`–`p3v3`) and DXE packages (`p4v1`–`p4v4`) link `build/p2v1/ConfigLib/` via `PACKAGES_PATH`. After a library change, rebuild `p2v1` and all seven consumers and rerun their OVMF suites. Preserve frozen artifacts.
+- **Generated board profile.** Make all changes to `T5810BoardProfile.h` through [gen_profile.py](build/p2v1/gen_profile.py). Never hand-edit the generated header.
 - **Duplicated across versioned packages (keep in sync if fixing bugs):**
   - `MsrSafe.nasm` (`#GP`-safe MSR assembly): `build/p1v2/ProbePkg/X64/MsrSafe.nasm` (RDMSR), `build/p3v1/GuiPkg/X64/MsrSafe.nasm` (RDMSR), and `build/p4v1/DxePkg/X64/MsrSafe.nasm` (RDMSR + WRMSR).
   - `#GP` exception handler & OVMF empty 4 MiB `vars.fd` template header/FTW bytes exist independently in `p1v2`, `p2v1`, `p3v1`, and `p4v1`.
@@ -64,7 +65,9 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
    - `S3Resume.efi` executes the entire S3 boot script in **32-bit IA32 protected mode** and routes `DISPATCH_2` (`0x09`) to `DISPATCH` (`0x08`), **ignoring `Context`** and making a 32-bit call.
    - **Never emit X64 `DISPATCH_2` (`0x09`).** Use native opcodes (`INFORMATION` `0x0A`, `MEM_WRITE` `0x02`, `PCI_CONFIG_WRITE` `0x04`) plus a `< 4 GiB` `EfiACPIMemoryNVS` 32-bit IA32 thunk (`pushad`/`popad`/`ret`) registered via `DISPATCH` (`0x08`) with a bounded `MSR 0x150` `RUN_BUSY` (`EDX` bit 31) poll loop between consecutive OC Mailbox writes.
 6. **FV Placement & Zero-Patch `F2` Hook:**
-   - Insert custom FFS modules **only** into **Dell DXE FV (`BDB6C5ED-6BF3-4909-837C-353F6DCBB6A2`, 1.69 MiB / `1,775,000 B` free)**, which dispatches before both `PciBus::Start()` (`Bds` step 2) and `EndOfDxe`/`ExitPmAuth` (`Bds` step 21). Combined GUI + DXE compressed footprint is `42,563 B` (`41.6 KiB`, `2.40%`).
+   - Insert custom FFS modules **only** into **Dell DXE FV** (`BDB6C5ED-6BF3-4909-837C-353F6DCBB6A2`, `1,775,000 B` free in stock A34). Combined GUI + DXE LZMA sizes are `42,563 B` for Stage 5A and `53,972 B` for `p5v5` (`p3v3` + `p4v4`, excluding the relocated `0x306F2` microcode FFS).
+   - **A34 dispatch audit.** The [p4v4 DEPEX](build/p4v4/DxePkg/T5810ModInitDxe.inf) requires five protocols. The [A34 module map](build/phase0-A34-v01/modules.csv) and extracted Main DXE entry paths show Variable and VariableWrite installation in `NVRAMDxe` (#338, APRIORI index 4), MP Services in `CpuMpDxe` (#11), CPU Arch in `CpuArchDxe` (#12), and SMBIOS in `Smbios` (#89). No provider appears to require BDS for installation.
+   - Expect `T5810ModInitDxe` to dispatch before `PciBus::Start()` (BDS step 2) and `EndOfDxe`/`ExitPmAuth` (step 21). `PpmInitialize` (#14) also depends on MP Services, so its relative order is unresolved. [Verify all three timing relationships on a physical T5810](build/p5v5/HARDWARE-BRINGUP.md).
    - **Never** touch Main DXE FV (`5C60F367`, `984 B` free) or delete/patch `AMITSE` or `Bds`.
    - Keep `T5810_GUI_FFS_FILE_GUID` synced to **`5810D303-C612-4A34-8B2E-202612190003`** (`T5810Gui.inf`). Always preserve `Shift+F2`/`F1` fallback to stock `AMITSE` and automatic stock fallback on Safe Mode or FV/LoadImage error.
 7. **Recovery Boundaries:**
@@ -75,6 +78,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 
 ## 4. Strict Safety Gates & Git / Privacy Rules
 
+- **Unlocked Haswell-EP v3 (`0x306F2`). Use Stage 5C-NoTBU (`build/p5v3/`) only.** WithTBU removes early microcode for both locked and unlocked v3 CPUs. The `p4v4` driver skips late-load on unlocked v3 even with TBU disabled.
 - **Default compile-time gates outside the named 5C offline targets**
   - `T5810_ALLOW_REAL_NVRAM_WRITE == 0` (`build/p2v1/ConfigLib/Include/T5810BuildFlags.h`)
   - `T5810_ALLOW_REAL_HW_APPLY == 0` (`build/p4v1/DxePkg/Include/T5810DxeInternal.h`)
@@ -83,7 +87,9 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 - **SPI & Board-Data Preservation Rules:**
   - Never modify original ROM/SPI dumps (`Dell/freshbios.bin`).
   - Never replace the `8,302,592`-byte descriptor ME `9.1.45.3000` region with the larger `9,248,768`-byte PFS ME payload.
-  - Preserve MAC, Service Tag, asset/OA3/MSDM licensing, DVAR, both NVAR banks, FIT (BIOS `+0x5AE100` / SPI `0xDAE100`), startup ACM (BIOS `+0x5E0000` / SPI `0xDE0000`), and all 8 stock padding files.
+  - Preserve MAC, Service Tag, asset/OA3/MSDM licensing, DVAR, both NVAR banks, the FIT pointer, startup ACM (BIOS `+0x5E0000` / SPI `0xDE0000`), and all 8 stock padding files.
+  - **NoTBU (`p5v3`), 5A and 5B.** Preserve the entire stock FIT (BIOS `+0x5AE100` / SPI `0xDAE100`) and all five early microcodes byte for byte.
+  - **WithTBU (`p5v4`, `p5v5` and successors).** Remove the `0x306F2` Type 1 entry and relocate its payload to Dell DXE. Compact the four surviving records, update their addresses in slots 1–4 and erase slot 5 to `0xFF`. Keep all four payloads (including `0x406F1`) and slots 6–25 byte-identical. Set Type 0 header `C_V=1` and recompute the checksum over all 26 entries (`0xC1` for `p5v4`/`p5v5`, sum zero). See the [FIT audit](build/p4v4/tbu-static-notes.md).
 - **Git & Privacy Hygiene (Enforced via `.gitignore`):**
   - **Never commit or push:** `.bin`, `.rom`, `.fd`, `.img`, `.exe`, `.sys`, `.dll`, `.ffs`, `.ffsbody`, `.fv`, `decomp/`, `pe/`, `project/`, `DSDT.dsl`/`.aml`, raw `*.ifr.txt`, `runs/`, `screenshots/`, `*.png`/`*.ppm`, `toolchain/`, `Dell/`, mock/harness binaries (`bin/{smoke,v3,v4,unlocked,gp,mock,harness}/`), build logs (`compile-*.txt`, `*.log`), NDA PDFs, or any machine-specific identifiers (Service Tag, Asset Tag, MAC, OA3/MSDM keys).
 
@@ -218,6 +224,6 @@ See [build/p3v3/README.md](build/p3v3/README.md),
 
 Once physical Dell Precision T5810 probe runs (`build/p1v2/bin/real/EFI/BOOT/BOOTX64.EFI`) exist:
 1. **Archive Sanitized Logs:** Strip any Service Tag, Asset Tag, MAC, or serials and commit sanitized cold-boot + S3-resume logs under `docs/hardware-runs/` (keep raw `IntelSetup.bin`/`Setup.bin` and full SPI dumps strictly local/untracked).
-2. **Hardware Ground Truth Wins:** Treat live T5810 observations (`MSR 0x13A`, `MSR 0x194[20]`, `MSR 0x610[63]`, PCU MMCFG bus, `PCI0._CRS`, `PwsEc` `0xC9` unit scaling, S3 resume state) as superseding offline static assumptions; update `T5810BoardProfile.h` (`RequiresHardwareValidation` flags) and driver logic accordingly.
+2. **Hardware Ground Truth Wins.** Live T5810 observations (`MSR 0x13A`, `MSR 0x194[20]`, `MSR 0x610[63]`, PCU MMCFG bus, `PCI0._CRS`, `PwsEc` `0xC9` unit scaling, S3 resume state) supersede offline assumptions. Update the driver logic accordingly. For `RequiresHardwareValidation` changes, edit `build/p2v1/gen_profile.py` and run `python build/p2v1/gen_profile.py` to regenerate `T5810BoardProfile.h`.
 3. **Verify in OVMF First:** Reproduce any bug or hardware calibration update in the mock fixtures and pass the full QEMU/OVMF suite (`0` ASSERTs) before building a new physical test binary.
-4. **Checkpoint & Manifest:** Place new milestone iterations in a clean versioned directory (e.g., `build/p5v3/`), regenerate `SHA256SUMS.txt`, update `handoff.md`, audit `git status`, and commit cleanly.
+4. **Checkpoint & Manifest.** Use a fresh versioned directory for each milestone. The next available ROM directory is `build/p5v6/`. Regenerate `SHA256SUMS.txt`, update `handoff.md`, audit `git status`, and commit cleanly.
