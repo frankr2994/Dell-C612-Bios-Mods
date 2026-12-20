@@ -164,3 +164,13 @@ Thumbs.db
 /build/p4v4/*.efi
 /build/p3v3/bin/
 /build/p3v3/*.efi
+
+/build/p2v2/bin/
+/build/p2v2/*.efi
+
+/build/p3v4/bin/
+/build/p3v4/*.efi
+
+/build/p4v5/bin/
+/build/p4v5/*.efi
+/build/p4v5/NvmeUpstream/

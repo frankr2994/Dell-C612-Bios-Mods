@@ -33,11 +33,15 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/p5v4/` | **Offline 5C-WithTBU (Frozen)** | [Initial WithTBU 8M/16M builder](build/p5v4/README.md), [verification](build/p5v4/Phase5-WithTBU-Verification.md), and [bring-up](build/p5v4/HARDWARE-BRINGUP.md). |
 | `build/p3v3/` | **Offline 5C-WithTBU (Active GUI)** | [Interactive-TBU Active GUI](build/p3v3/README.md) (`49/49` OVMF checks; resolves `p3v2` TBU flag clearing). |
 | `build/p5v5/` | **Offline 5C-WithTBU (Latest ROM)** | [Repacked WithTBU 8M/16M builder (`p3v3`+`p4v4`)](build/p5v5/README.md), [verification](build/p5v5/Phase5-WithTBU-GuiFix-Verification.md), and [bring-up](build/p5v5/HARDWARE-BRINGUP.md). |
+| `docs/pcie-nvme-audit.md` | **Approved Audit** | Static A34 PCIe slot map, Dell `BifurcationData` policy, and NVMe driver coexistence audit. |
+| `build/p2v2/` | **Offline Write-Locked (ConfigLib v2)** | [Schema `0x0202` `ConfigLib/`](build/p2v2/README.md) for `p3v4` & `p4v5`, `Edk2NvmeEnable` (default `0`), `gen_profile.py` -> 150 controls (49 RO port refs + ACS), NVMe headers (`390/390` OVMF). |
+| `build/p3v4/` | **Offline Write-Locked (GUI v4)** | [Slot-mapped PCIe & NVMe UI](build/p3v4/README.md) (`4`->`V` NVMe owner inspector, requested vs. detected splits; `49/49` OVMF; `43,576 B` LZMA). |
+| `build/p4v5/` | **Offline Write-Locked (DXE + NVMe)** | [Boot-latched NVMe policy + gated `T5810NvmExpressDxe`](build/p4v5/README.md) (`496/496` OVMF / 44 boots; `measure.py`; ready for `p5v6` pending approval). |
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
-- **Shared ConfigLib.** All GUI packages (`p3v1`–`p3v3`) and DXE packages (`p4v1`–`p4v4`) link `build/p2v1/ConfigLib/` via `PACKAGES_PATH`. After a library change, rebuild `p2v1` and all seven consumers and rerun their OVMF suites. Preserve frozen artifacts.
-- **Generated board profile.** Make all changes to `T5810BoardProfile.h` through [gen_profile.py](build/p2v1/gen_profile.py). Never hand-edit the generated header.
+- **Shared ConfigLib.** `p3v1`–`p3v3` and `p4v1`–`p4v4` link `build/p2v1/ConfigLib/` (schema `0x0201`, 100 controls) via `PACKAGES_PATH`; `p3v4` and `p4v5` link `build/p2v2/ConfigLib/` (schema `0x0202`, 150 controls). After a library change, rebuild the library and all consumers on that branch and rerun their OVMF suites. Preserve frozen artifacts.
+- **Generated board profile.** Make all changes to `T5810BoardProfile.h` through [p2v1/gen_profile.py](build/p2v1/gen_profile.py) or [p2v2/gen_profile.py](build/p2v2/gen_profile.py). Never hand-edit the generated header.
 - **Duplicated across versioned packages (keep in sync if fixing bugs):**
   - `MsrSafe.nasm` (`#GP`-safe MSR assembly): `build/p1v2/ProbePkg/X64/MsrSafe.nasm` (RDMSR), `build/p3v1/GuiPkg/X64/MsrSafe.nasm` (RDMSR), and `build/p4v1/DxePkg/X64/MsrSafe.nasm` (RDMSR + WRMSR).
   - `#GP` exception handler & OVMF empty 4 MiB `vars.fd` template header/FTW bytes exist independently in `p1v2`, `p2v1`, `p3v1`, and `p4v1`.
@@ -65,8 +69,8 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
    - `S3Resume.efi` executes the entire S3 boot script in **32-bit IA32 protected mode** and routes `DISPATCH_2` (`0x09`) to `DISPATCH` (`0x08`), **ignoring `Context`** and making a 32-bit call.
    - **Never emit X64 `DISPATCH_2` (`0x09`).** Use native opcodes (`INFORMATION` `0x0A`, `MEM_WRITE` `0x02`, `PCI_CONFIG_WRITE` `0x04`) plus a `< 4 GiB` `EfiACPIMemoryNVS` 32-bit IA32 thunk (`pushad`/`popad`/`ret`) registered via `DISPATCH` (`0x08`) with a bounded `MSR 0x150` `RUN_BUSY` (`EDX` bit 31) poll loop between consecutive OC Mailbox writes.
 6. **FV Placement & Zero-Patch `F2` Hook:**
-   - Insert custom FFS modules **only** into **Dell DXE FV** (`BDB6C5ED-6BF3-4909-837C-353F6DCBB6A2`, `1,775,000 B` free in stock A34). Combined GUI + DXE LZMA sizes are `42,563 B` for Stage 5A and `53,972 B` for `p5v5` (`p3v3` + `p4v4`, excluding the relocated `0x306F2` microcode FFS).
-   - **A34 dispatch audit.** The [p4v4 DEPEX](build/p4v4/DxePkg/T5810ModInitDxe.inf) requires five protocols. The [A34 module map](build/phase0-A34-v01/modules.csv) and extracted Main DXE entry paths show Variable and VariableWrite installation in `NVRAMDxe` (#338, APRIORI index 4), MP Services in `CpuMpDxe` (#11), CPU Arch in `CpuArchDxe` (#12), and SMBIOS in `Smbios` (#89). No provider appears to require BDS for installation.
+   - Insert custom FFS modules **only** into **Dell DXE FV** (`BDB6C5ED-6BF3-4909-837C-353F6DCBB6A2`, `1,775,000 B` free in stock A34). Combined GUI + DXE LZMA sizes are `42,563 B` for Stage 5A, `53,972 B` for `p5v5` (`p3v3` + `p4v4`, excluding the relocated `0x306F2` microcode FFS), and `65,784 B` (`204,800 B` raw PE) for the write-locked `p3v4` + `p4v5` 3-module set (`T5810Gui` + `T5810ModInitDxe` + `T5810NvmExpressDxe`), projecting `1,569,888 B` free (NoTBU) or `1,535,040 B` free (WithTBU).
+   - **A34 dispatch audit.** The [p4v4 DEPEX](build/p4v4/DxePkg/T5810ModInitDxe.inf) / [p4v5 DEPEX](build/p4v5/DxePkg/T5810ModInitDxe.inf) (90 B) requires five protocols. The [A34 module map](build/phase0-A34-v01/modules.csv) and extracted Main DXE entry paths show Variable and VariableWrite installation in `NVRAMDxe` (#338, APRIORI index 4), MP Services in `CpuMpDxe` (#11), CPU Arch in `CpuArchDxe` (#12), and SMBIOS in `Smbios` (#89). No provider appears to require BDS for installation. In `p4v5`, `T5810NvmExpressDxe` (`5810D505-C612-4A34-A501-202612200001`, 18 B DEPEX) depends solely on `gT5810NvmePolicyProtocolGuid` (`5810D505-C612-4A34-A501-202612200002`), published once by `T5810ModInitDxe` immediately after the watchdog decision, and checks `NvmePermitted()` before any `OpenProtocol` call (`DriverBinding.Version == 0x10` in production).
    - Expect `T5810ModInitDxe` to dispatch before `PciBus::Start()` (BDS step 2) and `EndOfDxe`/`ExitPmAuth` (step 21). `PpmInitialize` (#14) also depends on MP Services, so its relative order is unresolved. [Verify all three timing relationships on a physical T5810](build/p5v5/HARDWARE-BRINGUP.md).
    - **Never** touch Main DXE FV (`5C60F367`, `984 B` free) or delete/patch `AMITSE` or `Bds`.
    - Keep `T5810_GUI_FFS_FILE_GUID` synced to **`5810D303-C612-4A34-8B2E-202612190003`** (`T5810Gui.inf`). Always preserve `Shift+F2`/`F1` fallback to stock `AMITSE` and automatic stock fallback on Safe Mode or FV/LoadImage error.
@@ -219,6 +223,32 @@ python build/p5v5/verify.py
 See [build/p3v3/README.md](build/p3v3/README.md),
 [build/p5v5/README.md](build/p5v5/README.md), and
 [build/p5v5/HARDWARE-BRINGUP.md](build/p5v5/HARDWARE-BRINGUP.md).
+
+### Offline PCIe Slots & Gated NVMe (`p2v2` + `p3v4` + `p4v5`, Ready for `p5v6` Pending Authorization)
+
+Preserve `p1v1` through `p5v5` untouched (`p5v5` remains the latest assembled ROM). All native write/apply gates remain compiled at `0` in these packages (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`, `T5810_ALLOW_REAL_F2_HOOK == 0`). `prepare_nvme.py` materializes pinned `edk2-stable202611` `NvmExpressDxe` into ignored `build/p4v5/NvmeUpstream/` (`DriverBinding.Version == 0x10` in production, `0x11` in harness only). Stop on error. Keep generated `.efi`, `bin/`, `runs/`, and `NvmeUpstream/` local. **Do not start `p5v6` ROM assembly without separate authorization.**
+
+```powershell
+# ConfigLib v2 (schema 0x0202, 150 controls, 390/390 OVMF checks)
+python build/p2v2/gen_profile.py
+python build/p2v2/compile.py real v4 v3 unlocked
+python build/p2v2/run.py real v4 v3 unlocked
+
+# Slot-mapped PCIe & NVMe GUI (49/49 OVMF checks; 4 -> V inspector)
+python build/p3v4/compile.py real v4 v3 unlocked
+python build/p3v4/run.py
+python build/p3v4/run.py --interactive unlocked --fresh
+
+# ModInitDxe + Gated T5810NvmExpressDxe (496/496 OVMF checks / 44 boots + footprint audit)
+python build/p4v5/compile.py
+python build/p4v5/run.py
+python -B build/p4v5/measure.py
+```
+
+See [build/p2v2/README.md](build/p2v2/README.md),
+[build/p3v4/README.md](build/p3v4/README.md),
+[build/p4v5/README.md](build/p4v5/README.md), and
+[docs/pcie-nvme-audit.md](docs/pcie-nvme-audit.md).
 
 ## 6. Post-Hardware-Testing Correction Workflow
 

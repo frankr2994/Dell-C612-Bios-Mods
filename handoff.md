@@ -1,5 +1,31 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-20 · Offline PCIe slots & gated NVMe complete (Ready for `p5v6` — Pending Authorization)
+
+**STOP before any `p5v6` ROM assembly, hardware execution, flashing, or release without separate authorization.** The latest assembled ROM remains the frozen **`p5v5`** (`Stage 5C-WithTBU` GUI Fix) described below. All `p1v1`–`p5v5`, `phase0-A34-v01`, and original SPI/ROM (`Dell/freshbios.bin`) files remain completely untouched. Built binaries remain write-locked (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`, `T5810_ALLOW_REAL_F2_HOOK == 0`) and local/gitignored. Leave the older untracked `docs/firmware/ec-fan-control-audit.md` separate.
+
+- **Docs & Manifests:** [Approved audit](docs/pcie-nvme-audit.md) (`508d74f`), [p2v2 README](build/p2v2/README.md) ([SHA256SUMS](build/p2v2/SHA256SUMS.txt)), [p3v4 README](build/p3v4/README.md) ([SHA256SUMS](build/p3v4/SHA256SUMS.txt)), [p4v5 README](build/p4v5/README.md) ([SHA256SUMS](build/p4v5/SHA256SUMS.txt)).
+- **`build/p2v2/` (ConfigLib v2):** Schema `0x0202` (240 bytes, CRC32), global default-off `Edk2NvmeEnable` at byte `0x0F` (invalid/older payloads recover to defaults). `gen_profile.py` deterministically generates **150 controls** (`T5810BoardProfile.h` SHA-256 `eb79c762...`, zero hand-edits), including Global ACS (`+0x161F`), slot-labeled requested bifurcation splits (`+0x0534`/`+0x052C`/`+0x0530`), and 49 read-only port references (`T5810_FFLAG_READONLY_UI_GATE`). Local `T5810ConfigTest.efi` (`33,792` B, SHA-256 `9a233b5cde5ebff3e77a4e85713f045a51932c5a315702e77624baae738135dd`). OVMF passed **390/390 checks** over 4 boots (0 ASSERTs), including all 49 port write denials and slot/ACS byte round-trips.
+- **`build/p3v4/` (Slot-Mapped PCIe & NVMe GUI):** Links `p2v2/ConfigLib`. Adds the 6-slot T5810 connector map separating **Saved IFR** requested bifurcation from **Detected links**, read-only per-port references, global `EDK2 NVMe Driver (UEFI only)` toggle, and the `4` -> `V` endpoint/NVMe owner inspector (`SlotMap.c`). Synthetic Type 9 and bridge tests passed 14 checks; Q35 traced `01:00.0` through `00:03.0` to Slot 4 (`EDK2` owner). Automated OVMF passed **49/49 checks** over 6 boots (0 ASSERTs, 24 private screenshots under `build/p3v4/runs/`). Interactive launch: `python build/p3v4/run.py --interactive unlocked --fresh`. Dell `BifurcationData` can still supersede requested splits (no override patch).
+- **`build/p4v5/` (Boot-Latched Policy + Gated NVMe):** `T5810ModInitDxe` publishes `T5810_NVME_POLICY_PROTOCOL` (`5810D505-C612-4A34-A501-202612200002`) once immediately after the watchdog decision; UEFI-only requires `Setup+0xDB=1`, `+0x54=0`, `+0x25C=0`. `prepare_nvme.py` materializes pinned `edk2-stable202611` `NvmExpressDxe` into ignored `NvmeUpstream/` (pinned Brotli submodule initialized in local toolchain) under unique project FFS GUID **`5810D505-C612-4A34-A501-202612200001`** (distinct from upstream `5BE3BDF4-53CF-46A3-A6A9-73C34A6E5EE3`). Production build compiles `DriverBinding.Version == 0x10` (harness override `0x11` only in `bin/harness/`); `NvmExpressDriverBindingSupported()` and `Start()` check `NvmePermitted()` **before** any `OpenProtocol` call, failing closed with `EFI_UNSUPPORTED`. `T5810_GUI_FFS_FILE_GUID` matches `p3v4/GuiPkg/T5810Gui.inf` (`5810D303-C612-4A34-8B2E-202612190003`).
+- **DXE OVMF evidence:** Passed **496/496 checks in 44 boots** (0 ASSERTs), including **291 checks in 20 NVMe boots**: `0x11` vs OVMF `0x10`, production `0x10` denial, missing/invalid policy, config corruption, watchdog persistence failure, 3-boot recovery, CSM/legacy denial, missing Reset Notification, post-publication `Start()` rollback unwind, multiple controllers, `BY_DRIVER` identity, single child skipping zero-capacity `NN=256` holes, Identify, GPT read, and ESP payload execution after reconnect. Actual AMI fallback, Dell Setup/ePSA behavior, dispatch before BDS, physical wiring, and S3 remain unverified on hardware.
+
+### Ready for `p5v6` (Pending Authorization) — Local Write-Locked Intake Measurements
+
+Verified by `python -B build/p4v5/measure.py` (binding versions, GUIDs, DEPEX, and EDK2 `LzmaCompress`). **No FFS or ROM images were assembled.**
+
+| Local file (gitignored) | FFS File GUID | Type / DEPEX | PE bytes | LZMA bytes | Projected FFS | SHA-256 |
+|---|---|---|---:|---:|---:|---|
+| `build/p3v4/T5810Gui.efi` | `5810D303-C612-4A34-8B2E-202612190003` | Application (`0x09`) / 0 B | 141,312 | 43,576 | 141,368 | `742347ca93af818be42cc6b29108934a98791c171a468cd43c8f394ad149b84f` |
+| `build/p4v5/T5810ModInitDxe.efi` | `5810D4E0-C612-4A34-B401-202612190001` | Driver (`0x07`) / 90 B (5 protocols) | 29,184 | 6,710 | 29,344 | `34878eb44ef5ac9399e96f268eb618bc30d798e749ec0c60981bc65a34cb1d73` |
+| `build/p4v5/T5810NvmExpressDxe.efi` | `5810D505-C612-4A34-A501-202612200001` | Driver (`0x07`) / 18 B (`Policy` GUID) | 34,304 | 15,498 | 34,400 | `81fcdcded2a988bd87f73b418e51e3fffdde303386330aae95ad26bf6bb88c89` |
+
+- **Combined 3-module footprint:** `204,800` B raw PE / `65,784` B individual LZMA (`3.706%` of Dell DXE `1,775,000` B stock free).
+- **Projected Dell DXE FV (`BDB6C5ED`) occupancy:** `205,112` B (`11.556%`, **`1,569,888` B remaining**) for NoTBU, or `239,960` B (`13.519%`, **`1,535,040` B remaining**) with the relocated `0x306F2` microcode FFS (`5810C306-C612-4A34-B404-202612190004`). Whole-FV compression and future active builds may differ.
+- **Next authorized gate:** Explicit owner approval is required before creating active write-enabled `p3v4`/`p4v5` builds or starting any `build/p5v6/` ROM assembly.
+
+---
+
 **2026-12-19. Stage 5C-WithTBU (GUI Fix — `p3v3` + `p5v5`) built and verified offline (offline-verified / pending physical T5810 bench testing). STOP before hardware flashing or GitHub Release upload.** The physical capture prerequisite was waived strictly for offline compilation, OVMF testing, and local 8 MiB / 16 MiB ROM assembly (covering `Stage 5C-NoTBU` and `Stage 5C-WithTBU`). No physical Boot Guard reading, stock cold/S3 evidence, live silicon `MSR 0x79` late-load, or verified variable backups exist. No device was flashed.
 
 ## Stage 5C-WithTBU (GUI Fix) offline checkpoint (`p3v3` + `p4v4` + `p5v5`)

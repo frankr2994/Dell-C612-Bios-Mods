@@ -11,8 +11,9 @@ Research, static firmware analysis, and offline UEFI tooling for the **Dell Prec
 | **Phase 2 (Offline v1)** — Config backend, OC watchdog & EC telemetry spec | Complete | Deterministic 100-control `T5810BoardProfile.h`, reusable `T5810ConfigLib` (safety-gated NVRAM session, inverted `C75` polarity, 6-state evaluator, CRC32 `T5810ModConfig`, 3 OC profiles, hard voltage clamps, 2-failure Safe Mode watchdog), `DellEcIo`/`PwsEc` 9-temp/5-fan telemetry spec; 219/219 OVMF checks PASS. |
 | **Phase 3 (Offline v1)** — Compact Native GOP Graphical Setup (`T5810Gui.efi`) | Complete | Standalone double-buffered GOP UI (`1280x720`, 8×16 bitmap font, keyboard + mouse, 6 tabs, Inspector, `F10` Diff & `F9` OC Profiles/Watchdog modals, live HII & `PwsEc` telemetry). Production `real` build is **112.0 KiB raw / 35.4 KiB LZMA** (< 300 KiB budget) and strictly read-only; 22/22 OVMF visual & functional checks PASS (16 PNGs verified). |
 | **Phase 4 (Offline v1)** — Early DXE Driver (`T5810ModInitDxe.efi`) | Complete | Early `DXE_DRIVER` for Dell DXE FV (`BDB6C5ED`): 2-failure Safe Mode watchdog, pre-lock MSR `0x610`/`0x620`/`0x150` + Haswell-EP v3 TBU scaffold, A34-verified S3 Boot Script replay (`INFO` + `MEM_WRITE` + `PCI_CONFIG_WRITE` + 61-byte `<4 GiB` IA32 NVS thunk with `MSR 0x150` `RUN_BUSY` poll; zero broken `DISPATCH_2`), pre-`PciBus` ExtCap `0x0015` ReBAR gated on `Setup +0x2A`, and zero-patch `AMI_POST_MANAGER_PROTOCOL` `F2` hook (`5810D303-...`) with `Shift+F2`/`F1` + fail-safe stock fallback. Production `real` build is **27.5 KiB raw / 6.2 KiB LZMA** (combined GUI+DXE **41.6 KiB LZMA = 2.40%** of Dell DXE FV free space); **15 boots / 131/131 OVMF checks PASS**, 0 ASSERTs. |
-| **Hardware probing** | Not started | No physical T5810 run, live variable backup, cold boot log, or S3 resume log exists yet. |
-| **Phase 5** — SPI/BIOS ROM assembly & flashing | Not authorized | STOP gate for review before Phase 5. Real-hardware NVRAM writes and hardware apply remain hard-disabled (`T5810_ALLOW_REAL_NVRAM_WRITE == 0`, `T5810_ALLOW_REAL_HW_APPLY == 0`). |
+| **Stage 5A–5C-WithTBU (Offline ROMs `p5v1`–`p5v5`)** | Offline-verified | Reproducible offline 8 MiB factory & 16 MiB private merge pipelines (`p5v5` is the latest assembled ROM: interactive v3 TBU GUI `p3v3` + WithTBU DXE `p4v4` + compacted FIT / relocated `0x306F2` microcode). Pending physical T5810 bench testing — no flashing or release. |
+| **Offline PCIe Slots & Gated NVMe (`p2v2` + `p3v4` + `p4v5`)** | Complete (write-locked) | Schema `0x0202` `ConfigLib` (150 controls, default-off `Edk2NvmeEnable`, 390/390 OVMF), 6-slot PCIe & NVMe owner GUI (`p3v4`, 49/49 OVMF), and boot-latched gated `T5810NvmExpressDxe` (`p4v5`, 496/496 OVMF / 44 boots). Combined 3-module footprint: **204,800 B raw / 65,784 B LZMA** (`1,569,888 B` NoTBU / `1,535,040 B` WithTBU projected Dell DXE free). Ready for `p5v6` pending authorization. |
+| **Hardware probing & `p5v6` assembly** | Pending authorization | No physical T5810 run, live variable backup, cold/S3 log, or flash exists yet. STOP gate before `p5v6` ROM assembly or any hardware execution. |
 
 See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 
@@ -46,12 +47,13 @@ See [handoff.md](handoff.md) for the latest project checkpoint and resume gate.
 │   │   ├── GuiPkg/                     # Double-buffered GOP UI (GopDraw.c, Telemetry.c, GuiApp.c, Font8x16.h)
 │   │   ├── T5810Gui.efi                # Production read-only GOP GUI (114,688 B raw / 36,260 B LZMA)
 │   │   └── bin/real/EFI/BOOT/BOOTX64.EFI
-│   └── p4v1/                           # Offline Phase 4 v1 (latest)
-│       ├── README.md / phase4-static-notes.md / SHA256SUMS.txt
-│       ├── compile.py / build.cmd / run.py
-│       ├── DxePkg/                     # Early DXE driver (ModInitMain, HwOps, S3Replay, OcEngine, ReBarHook, HotkeyHook) + OVMF Harness
-│       ├── T5810ModInitDxe.efi         # Production safety-gated DXE driver (28,160 B raw / 6,303 B LZMA)
-│       └── bin/real/T5810ModInitDxe.efi
+│   ├── p4v1/                           # Offline Phase 4 v1 (Stage 5A baseline, preserved)
+│   ├── p4v2/ .. p5v5/                  # Offline Stage 5B, 5C-NoTBU & 5C-WithTBU (p5v5 = latest assembled ROM)
+│   ├── p2v2/                           # Offline ConfigLib v2 (schema 0x0202, 150 controls, NVMe headers)
+│   ├── p3v4/                           # Offline GOP GUI v4 (6-slot map, 4->V NVMe inspector, write-locked)
+│   └── p4v5/                           # Offline DXE + gated T5810NvmExpressDxe (write-locked, ready for p5v6)
+└── docs/
+    └── pcie-nvme-audit.md              # Static A34 PCIe slot map, Dell bifurcation & NVMe coexistence audit
 ```
 
 ## Key Technical Findings (A34)
