@@ -7,7 +7,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 ## 1. Project Scope & Source of Truth
 
 - **Target Hardware:** Dell Precision T5810 workstation — Intel C612 (Wellsburg) PCH, LGA2011-3 Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`), stock BIOS **A34**, 16 MiB SPI flash (8 MiB BIOS region at SPI `0x800000..0xFFFFFF`, matching A34 PFS payload from `0x8B0000` through end of flash).
-- **Shared C612 branch:** Dell Precision T5810 and T7810 A34, one or two populated packages as supported by each board. Build with mandatory `--board t5810|t7810`. Use [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) for its board-level evidence. The T7810 path is NoTBU with stock early microcode preserved. Native write/apply gates are hard-disabled. Stop at the checkpoint in `handoff.md` before shared GUI/DXE work, ROM assembly or hardware execution.
+- **Shared C612 branch:** Dell Precision T5810 and T7810 A34, one or two populated packages as supported by each board. Build with mandatory `--board t5810|t7810`. Use [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) for its board-level evidence. The T7810 path is NoTBU with stock early microcode preserved. Native write, apply and F2 gates are hard-disabled. Review the checkpoint in `handoff.md` before Turn 3 ROM assembly or hardware execution.
 - **Read First Every Session:** Open [`handoff.md`](handoff.md) before making any plan or edit. It holds the current authorized phase, exact production SHA-256 hashes, FFS/DEPEX integration specs, and stop gates.
 - **Offline exception:** Stage 5A, 5B, and the explicitly authorized Stage 5C-NoTBU and Stage 5C-WithTBU targets may be built and tested offline without physical captures. The 5C exception covers local active EFI, region and private merge builds plus OVMF only. Built images are **offline-verified / pending physical T5810 bench testing**. No flashing, physical execution, or release upload. Require verified T5810 captures, private backups, recovery testing and explicit authorization before hardware use.
 
@@ -21,6 +21,8 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/t7810-phase0/` | **Approved Static Audit** | T7810 A34 evidence, IFR/control deltas, physical slots and EC inventory. |
 | `build/c612-p1v1/` | **Shared Read-Only Probe** | [Probe builds and OVMF](build/c612-p1v1/README.md), per-logical-CPU MP sampling, PCIe and EC reporting. |
 | `build/c612-p2v1/` | **Shared Write-Locked ConfigLib** | [Board profiles and OVMF](build/c612-p2v1/README.md), isolated identities and package-aware policy. |
+| `build/c612-p3v1/` | **Shared Write-Locked GUI** | [Board builds and OVMF](build/c612-p3v1/README.md), package telemetry, EC maps, PCIe and NVMe inspector. |
+| `build/c612-p4v1/` | **Shared Write-Locked DXE/NVMe** | [Board builds and OVMF](build/c612-p4v1/README.md), package preflight, S3 recording, watchdog, hotkey and NVMe arbitration. |
 | `build/phase0-A34-v01/` | **Read-Only Baseline** | Static A34 baseline: `Phase0.md`, `IFR-questions.csv` (5,379 rows), `modules.csv` (FFS map). |
 | `build/p1v1/` | **Archived / Superseded** | Do **not** edit code here. Reference only for `Phase0B.md`, `spi-evidence.txt`, `nvar-index.csv`. |
 | `build/p1v2/` | **Active (Phase 1)** | Hardened read-only probe (`ProbePkg/`, `T5810Probe.efi`) and `phase1-static-addendum.md`. |
@@ -44,7 +46,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `docs/hardware-runs/` | **Reserved** | Future sanitized live T5810 probe logs (cold + S3) and hardware bring-up notes. |
 
 ### Shared vs. Duplicated Code Watchlist
-- **C612 ConfigLib.** Generate the two shared profiles via `python build/c612-p2v1/gen_profile.py --board t5810` and `--board t7810`. The C612 probe consumes the same identity, EC, and schema headers. After a shared library change rebuild and verify both boards in both packages. Preserve the historical T5810 directories.
+- **C612 ConfigLib.** The two generated board profiles in `build/c612-p2v1/` are frozen Turn 1 outputs. The probe, GUI and DXE/NVMe packages consume the selected identity, schema and topology through `PACKAGES_PATH`. Future shared schema changes belong in a new version. Rebuild and verify each consumer on both boards when moving to it.
 - **Shared ConfigLib.** `p3v1`–`p3v3` and `p4v1`–`p4v4` link `build/p2v1/ConfigLib/` (schema `0x0201`, 100 controls) via `PACKAGES_PATH`; `p3v4` and `p4v5` link `build/p2v2/ConfigLib/` (schema `0x0202`, 150 controls). After a library change, rebuild the library and all consumers on that branch and rerun their OVMF suites. Preserve frozen artifacts.
 - **Generated board profile.** Make all changes to `T5810BoardProfile.h` through [p2v1/gen_profile.py](build/p2v1/gen_profile.py) or [p2v2/gen_profile.py](build/p2v2/gen_profile.py). Never hand-edit the generated header.
 - **Duplicated across versioned packages (keep in sync if fixing bugs):**

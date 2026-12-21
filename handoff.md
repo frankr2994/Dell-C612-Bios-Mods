@@ -1,8 +1,16 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-21 · Shared C612 Turn 2 verified in OVMF
+
+**STOP for owner review before Turn 3 ROM assembly or physical execution.** [C612 GUI v1](build/c612-p3v1/README.md) passed 156 checks across 11 boots with 43 private screenshots. [C612 ModInit and gated NVMe v1](build/c612-p4v1/README.md) passed 1,015 checks across 87 boots. Both boards built with mandatory `--board` selection. Zero OVMF ASSERTs across the final runs. The Turn 1 packages remain frozen.
+
+- Native NVRAM write, hardware apply and F2 gates are hard-disabled. T7810 uses NoTBU. T7810 two-package fixtures covered OC preflight, rollback, both PCU mirrors, IIO 0/IIO 1 ReBAR replay and IA32 thunk suppression. Native socket mapping, S3 timing and tuning require bench evidence. Independent core-ratio programming remains open.
+- Both NVMe candidates use the pinned upstream tag and board-specific policy DEPEX. Production DriverBinding is `0x10` and the OVMF challenger is `0x11`. Cross-board denial, persistent watchdog, F2 fallback and namespace boot passed in the harnesses.
+- T7810 production measurements are 213,504 B raw PE, 70,507 B individual EDK2 LZMA and 213,808 B projected aligned FFS. That is 12.046% of Dell DXE free space and a 5.182% proxy for the physical parent. See the [GUI manifest](build/c612-p3v1/SHA256SUMS.txt), [DXE manifest](build/c612-p4v1/SHA256SUMS.txt) and measured module table. No ROM images were assembled.
+
 ## 2026-12-20 · Shared C612 Turn 1 verified in OVMF
 
-**STOP for owner review before Turn 2 GUI/DXE, ROM assembly or physical execution.** [C612 ConfigLib v1](build/c612-p2v1/README.md) passed **877 checks in eight OVMF boots**, including board/variable/payload isolation, the two-socket policy, the production lockout and T7810 NoTBU enforcement. [C612 Probe v1](build/c612-p1v1/README.md) passed **two OVMF boots** with six total logical CPU samples and guarded fault recoveries, synthetic variable attributes and Type 9 evidence, USB logs and NVMe ownership. Zero OVMF ASSERTs across all ten boots.
+**Approved as the basis for shared C612 Turn 2.** [C612 ConfigLib v1](build/c612-p2v1/README.md) passed **877 checks in eight OVMF boots**, including board/variable/payload isolation, the two-socket policy, the production lockout and T7810 NoTBU enforcement. [C612 Probe v1](build/c612-p1v1/README.md) passed **two OVMF boots** with six total logical CPU samples and guarded fault recoveries, synthetic variable attributes and Type 9 evidence, USB logs and NVMe ownership. Zero OVMF ASSERTs across all ten boots.
 
 - Build and run both packages with mandatory `--board t5810|t7810`. The [ConfigLib manifest](build/c612-p2v1/SHA256SUMS.txt) and [probe manifest](build/c612-p1v1/SHA256SUMS.txt) pin the reviewed source and local EFI artifacts. Only the standalone probe and ConfigLib test app were built. Native write/apply gates are hard-disabled.
 - Keep T7810 on stock early microcodes. Physical per-socket cold/S3 lock values, PCU address correlation, stock S3/AP replay order, sensor scaling, private recovery reads and bench recovery remain prerequisites. The existing T5810 `p5v6` approval gate is separate.

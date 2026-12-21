@@ -181,6 +181,10 @@ Thumbs.db
 /build/c612-p*/compile-*.txt
 /build/c612-p*/**/*.efi
 /build/c612-p*/**/C612Probe.log
+/build/c612-p*/**/*.png
+/build/c612-p4v1/NvmeUpstream/
+/build/c612-p3v1/GuiPkg/C612Gui[57]810.inf
+/build/c612-p4v1/DxePkg/C612ModInitDxe[57]810.inf
 
 # T7810 Phase 0 publishes only reviewed Markdown and CSV. Keep all private
 # firmware, raw reports and decompilations under the ignored work/ directory.
