@@ -175,6 +175,13 @@ Thumbs.db
 /build/p4v5/*.efi
 /build/p4v5/NvmeUpstream/
 
+# Shared C612 build products and private probe output
+/build/c612-p*/bin/
+/build/c612-p*/runs/
+/build/c612-p*/compile-*.txt
+/build/c612-p*/**/*.efi
+/build/c612-p*/**/C612Probe.log
+
 # T7810 Phase 0 publishes only reviewed Markdown and CSV. Keep all private
 # firmware, raw reports and decompilations under the ignored work/ directory.
 /build/t7810-phase0/*

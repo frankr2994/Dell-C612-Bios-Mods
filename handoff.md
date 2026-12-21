@@ -1,8 +1,15 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-20 · Shared C612 Turn 1 verified in OVMF
+
+**STOP for owner review before Turn 2 GUI/DXE, ROM assembly or physical execution.** [C612 ConfigLib v1](build/c612-p2v1/README.md) passed **877 checks in eight OVMF boots**, including board/variable/payload isolation, the two-socket policy, the production lockout and T7810 NoTBU enforcement. [C612 Probe v1](build/c612-p1v1/README.md) passed **two OVMF boots** with six total logical CPU samples and guarded fault recoveries, synthetic variable attributes and Type 9 evidence, USB logs and NVMe ownership. Zero OVMF ASSERTs across all ten boots.
+
+- Build and run both packages with mandatory `--board t5810|t7810`. The [ConfigLib manifest](build/c612-p2v1/SHA256SUMS.txt) and [probe manifest](build/c612-p1v1/SHA256SUMS.txt) pin the reviewed source and local EFI artifacts. Only the standalone probe and ConfigLib test app were built. Native write/apply gates are hard-disabled.
+- Keep T7810 on stock early microcodes. Physical per-socket cold/S3 lock values, PCU address correlation, stock S3/AP replay order, sensor scaling, private recovery reads and bench recovery remain prerequisites. The existing T5810 `p5v6` approval gate is separate.
+
 ## 2026-12-20 · T7810 Phase 0 static audit
 
-**STOP for owner review before T7810 porting, ROM assembly or hardware execution.** [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) and [verification](build/t7810-phase0/Verification.md) record the findings from the local programmer dump and A34 factory payload. The dump matches the update from SPI `0x8B0000` onward. All 150 T5810 v2 controls match, and the T7810 stock PCIe slot paths lead through IIO 0 or the PCH. Both firmware builds emit board code 7. T7810 adds CPU 2 EC telemetry and needs package-aware OC, TBU and S3 handling. The recommendation is a shared C612 stack with explicit board profiles. The T5810 `p5v6` authorization gate remains in effect.
+**Approved as the basis for shared C612 Turn 1.** [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) and [verification](build/t7810-phase0/Verification.md) record the findings from the local programmer dump and A34 factory payload. The dump matches the update from SPI `0x8B0000` onward. All 150 T5810 v2 controls match, and the T7810 stock PCIe slot paths lead through IIO 0 or the PCH. Both firmware builds emit board code 7. T7810 adds CPU 2 EC telemetry and needs package-aware OC, TBU and S3 handling.
 
 ## 2026-12-20 · Offline PCIe slots & gated NVMe complete (Ready for `p5v6` — Pending Authorization)
 
