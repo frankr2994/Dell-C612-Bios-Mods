@@ -7,7 +7,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 ## 1. Project Scope & Source of Truth
 
 - **Target Hardware:** Dell Precision T5810 workstation — Intel C612 (Wellsburg) PCH, LGA2011-3 Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`), stock BIOS **A34**, 16 MiB SPI flash (8 MiB BIOS region at SPI `0x800000..0xFFFFFF`, matching A34 PFS payload from `0x8B0000` through end of flash).
-- **Shared C612 branch:** Dell Precision T5810 and T7810 A34, one or two populated packages as supported by each board. Build with mandatory `--board t5810|t7810`. Use [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) for its board-level evidence. The T7810 path is NoTBU with stock early microcode preserved. Native write, apply and F2 gates are hard-disabled. Review the checkpoint in `handoff.md` before Turn 3 ROM assembly or hardware execution.
+- **Shared C612 branch:** Dell Precision T5810 and T7810 A34, one or two populated packages as supported by each board. Build with mandatory `--board t5810|t7810`. Use [T7810 Phase 0](build/t7810-phase0/Phase0-T7810.md) for board-level evidence. The Turn 3 Stage 5A images are offline NoTBU builds with stock early microcode and hard-disabled native write, apply and F2 gates. Review `handoff.md` before any physical execution or gate changes.
 - **Read First Every Session:** Open [`handoff.md`](handoff.md) before making any plan or edit. It holds the current authorized phase, exact production SHA-256 hashes, FFS/DEPEX integration specs, and stop gates.
 - **Offline exception:** Stage 5A, 5B, and the explicitly authorized Stage 5C-NoTBU and Stage 5C-WithTBU targets may be built and tested offline without physical captures. The 5C exception covers local active EFI, region and private merge builds plus OVMF only. Built images are **offline-verified / pending physical T5810 bench testing**. No flashing, physical execution, or release upload. Require verified T5810 captures, private backups, recovery testing and explicit authorization before hardware use.
 
@@ -23,6 +23,7 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/c612-p2v1/` | **Shared Write-Locked ConfigLib** | [Board profiles and OVMF](build/c612-p2v1/README.md), isolated identities and package-aware policy. |
 | `build/c612-p3v1/` | **Shared Write-Locked GUI** | [Board builds and OVMF](build/c612-p3v1/README.md), package telemetry, EC maps, PCIe and NVMe inspector. |
 | `build/c612-p4v1/` | **Shared Write-Locked DXE/NVMe** | [Board builds and OVMF](build/c612-p4v1/README.md), package preflight, S3 recording, watchdog, hotkey and NVMe arbitration. |
+| `build/c612-p5v1/` | **Shared Offline Stage 5A NoTBU** | [Packer](build/c612-p5v1/README.md), [verification](build/c612-p5v1/T7810-NoTBU-Verification.md), and [bench gates](build/c612-p5v1/HARDWARE-BRINGUP.md). Keep `out/` and `work/` private. |
 | `build/phase0-A34-v01/` | **Read-Only Baseline** | Static A34 baseline: `Phase0.md`, `IFR-questions.csv` (5,379 rows), `modules.csv` (FFS map). |
 | `build/p1v1/` | **Archived / Superseded** | Do **not** edit code here. Reference only for `Phase0B.md`, `spi-evidence.txt`, `nvar-index.csv`. |
 | `build/p1v2/` | **Active (Phase 1)** | Hardened read-only probe (`ProbePkg/`, `T5810Probe.efi`) and `phase1-static-addendum.md`. |

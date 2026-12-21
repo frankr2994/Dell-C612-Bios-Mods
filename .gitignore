@@ -186,6 +186,10 @@ Thumbs.db
 /build/c612-p3v1/GuiPkg/C612Gui[57]810.inf
 /build/c612-p4v1/DxePkg/C612ModInitDxe[57]810.inf
 
+# Shared Stage 5A owner images, firmware extracts, and parser diagnostics
+/build/c612-p5v1/out/
+/build/c612-p5v1/work/
+
 # T7810 Phase 0 publishes only reviewed Markdown and CSV. Keep all private
 # firmware, raw reports and decompilations under the ignored work/ directory.
 /build/t7810-phase0/*

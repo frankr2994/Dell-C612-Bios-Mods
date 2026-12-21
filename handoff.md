@@ -1,8 +1,16 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-21 · Shared C612 Turn 3 offline Stage 5A NoTBU
+
+**STOP for owner review before physical execution, flashing, or Stage 5B/5C gate changes.** Both T7810 and T5810 private 16 MiB and exact 8 MiB outputs passed repeat-build, independent A76, FV checksum and payload verification. All five early microcodes, FIT, ACM, PEI, eight pads, Main DXE contents and owner regions are preserved. Native write/apply/F2 gates remain zero.
+
+- [T7810 NoTBU verification and T5810 parity](build/c612-p5v1/T7810-NoTBU-Verification.md). Both boards rejected 15/15 corruption fixtures. The T7810 Dell DXE and physical parent have 1,561,192 B and 1,300,096 B free, respectively. Main DXE moves by `+0xEC30` with byte-identical contents.
+- Use the [shared packer](build/c612-p5v1/README.md) with `--board t7810|t5810`. BIOS-only capture mode produces only the 8 MiB artifact unless paired with an exactly matching full capture. Keep `out/`, `work/`, output hashes, and diff-run reports private.
+- [Hardware bring-up](build/c612-p5v1/HARDWARE-BRINGUP.md) starts with matched stock programmer reads, verified recovery and stock cold/S3 evidence. It retains the separate gates for F2 bring-up, active tuning and dual-socket resume.
+
 ## 2026-12-21 · Shared C612 Turn 2 verified in OVMF
 
-**STOP for owner review before Turn 3 ROM assembly or physical execution.** [C612 GUI v1](build/c612-p3v1/README.md) passed 156 checks across 11 boots with 43 private screenshots. [C612 ModInit and gated NVMe v1](build/c612-p4v1/README.md) passed 1,015 checks across 87 boots. Both boards built with mandatory `--board` selection. Zero OVMF ASSERTs across the final runs. The Turn 1 packages remain frozen.
+**Approved as the production intake for shared C612 Turn 3.** [C612 GUI v1](build/c612-p3v1/README.md) passed 156 checks across 11 boots with 43 private screenshots. [C612 ModInit and gated NVMe v1](build/c612-p4v1/README.md) passed 1,015 checks across 87 boots. Both boards built with mandatory `--board` selection. Zero OVMF ASSERTs across the final runs. The Turn 1 packages remain frozen.
 
 - Native NVRAM write, hardware apply and F2 gates are hard-disabled. T7810 uses NoTBU. T7810 two-package fixtures covered OC preflight, rollback, both PCU mirrors, IIO 0/IIO 1 ReBAR replay and IA32 thunk suppression. Native socket mapping, S3 timing and tuning require bench evidence. Independent core-ratio programming remains open.
 - Both NVMe candidates use the pinned upstream tag and board-specific policy DEPEX. Production DriverBinding is `0x10` and the OVMF challenger is `0x11`. Cross-board denial, persistent watchdog, F2 fallback and namespace boot passed in the harnesses.
