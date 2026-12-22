@@ -201,3 +201,9 @@ Thumbs.db
 !/build/t7810-phase0/modules.csv
 !/build/t7810-phase0/pcie-slots.csv
 !/build/t7810-phase0/ec-telemetry.csv
+
+# Shared C612 diagnostics build products
+/build/c612-p4v2/NvmeUpstream/
+/build/c612-p3v2/GuiPkg/C612Gui[57]810.inf
+/build/c612-p4v2/DxePkg/C612ModInitDxe[57]810.inf
+C612-LOGS/

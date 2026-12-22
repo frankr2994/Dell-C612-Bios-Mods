@@ -1,0 +1,42 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = C612ConfigLib
+  FILE_GUID                      = 5810D203-C612-4A34-8B2E-202612190003
+  MODULE_TYPE                    = UEFI_DRIVER
+  VERSION_STRING                 = 2.1
+  LIBRARY_CLASS                  = C612ConfigLib|DXE_DRIVER UEFI_DRIVER UEFI_APPLICATION
+
+[Sources]
+  BoardProfile.c
+  NvramStore.c
+  PolicyEval.c
+  ModConfig.c
+  BootState.c
+  DiagnosticCpu.c
+  DiagnosticPci.c
+
+[Sources.X64]
+  X64/DiagnosticMsr.nasm
+
+[Packages]
+  MdePkg/MdePkg.dec
+  ConfigLib/ConfigLib.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  DevicePathLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiSmbiosProtocolGuid
+  gEfiMpServiceProtocolGuid
+  gEfiPciRootBridgeIoProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiDriverBindingProtocolGuid
+  gEfiLoadedImageProtocolGuid
+
+[Guids]
+  gEfiAcpi20TableGuid

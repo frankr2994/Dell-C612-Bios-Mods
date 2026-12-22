@@ -1,5 +1,15 @@
 # Dell Precision T5810 firmware project handoff
 
+
+## 2026-12-21 · Shared C612 boot diagnostics and one-shot Setup
+
+**STOP for owner review before `build/c612-p5v2/` ROM packing or any physical deployment.** This milestone adds board-isolated boot diagnostics and next-boot state, the DXE flight recorder, and the GUI’s F7 viewer, F8 removable FAT32 export and F10 reboot menu. It extends the frozen `f035cc8` baseline in new versioned packages. [ConfigLib](build/c612-p2v2/README.md) · [GUI](build/c612-p3v2/README.md) · [DXE and footprint](build/c612-p4v2/README.md).
+
+- Production NVRAM, apply and F2 gates remain at zero. F7/F8 use the live protocol in write-locked production. The volatile mirror and one-shot NextBoot state are exercised in OVMF mocks. F8 exports only to removable writable FAT32 USB media and includes private raw variables when available.
+- Persistent guest pflash covers repeated diskless custom Setup entry, stock Setup, normal boot and the Safe Mode override. T7810 retains NoTBU and suppresses the custom IA32 S3 thunk on two populated packages. Physical dispatch, USB/EC behavior and S3 restoration remain bench evidence items.
+- OVMF passed 967 ConfigLib checks over eight boots, 264 GUI checks over 17 boots, and 1,259 DXE/NVMe checks over 102 boots. All 127 boots completed with zero ASSERTs. T7810 production totals 299,008 B raw PE and 87,609 B individual EDK2 LZMA. Projected free space is 1,475,688 B in Dell DXE and 1,272,951 B in the physical parent.
+- Keep all build EFI files, screenshots, test runs and USB captures private. The release audit checks source and local EFI manifests. Stage 5A remains the latest assembled firmware milestone.
+
 ## 2026-12-21 · Shared C612 Turn 3 offline Stage 5A NoTBU
 
 **STOP for owner review before physical execution, flashing, or Stage 5B/5C gate changes.** Both T7810 and T5810 private 16 MiB and exact 8 MiB outputs passed repeat-build, independent A76, FV checksum and payload verification. All five early microcodes, FIT, ACM, PEI, eight pads, Main DXE contents and owner regions are preserved. Native write/apply/F2 gates remain zero.

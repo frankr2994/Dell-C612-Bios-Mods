@@ -23,6 +23,9 @@ Operational guide and technical index for Codex and future AI sessions. Keep thi
 | `build/c612-p2v1/` | **Shared Write-Locked ConfigLib** | [Board profiles and OVMF](build/c612-p2v1/README.md), isolated identities and package-aware policy. |
 | `build/c612-p3v1/` | **Shared Write-Locked GUI** | [Board builds and OVMF](build/c612-p3v1/README.md), package telemetry, EC maps, PCIe and NVMe inspector. |
 | `build/c612-p4v1/` | **Shared Write-Locked DXE/NVMe** | [Board builds and OVMF](build/c612-p4v1/README.md), package preflight, S3 recording, watchdog, hotkey and NVMe arbitration. |
+| `build/c612-p2v2/` | **Shared Diagnostics ConfigLib** | [Board-scoped flight log and NextBoot wire formats](build/c612-p2v2/README.md). |
+| `build/c612-p3v2/` | **Shared Diagnostics GUI** | [F7 viewer, F8 removable FAT32 capture, F10 reboot menu](build/c612-p3v2/README.md). Keep captures private. |
+| `build/c612-p4v2/` | **Shared Diagnostics DXE/NVMe** | [Flight recorder and diskless Setup OVMF checks](build/c612-p4v2/README.md). |
 | `build/c612-p5v1/` | **Shared Offline Stage 5A NoTBU** | [Packer](build/c612-p5v1/README.md), [verification](build/c612-p5v1/T7810-NoTBU-Verification.md), and [bench gates](build/c612-p5v1/HARDWARE-BRINGUP.md). Keep `out/` and `work/` private. |
 | `build/phase0-A34-v01/` | **Read-Only Baseline** | Static A34 baseline: `Phase0.md`, `IFR-questions.csv` (5,379 rows), `modules.csv` (FFS map). |
 | `build/p1v1/` | **Archived / Superseded** | Do **not** edit code here. Reference only for `Phase0B.md`, `spi-evidence.txt`, `nvar-index.csv`. |
