@@ -1,5 +1,12 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-22 · V4TurboProbe v1 offline
+
+[Read-only X64 probe, build and tests](build/c612-p1v2/README.md) · [Manifest](build/c612-p1v2/SHA256SUMS.txt) · [Turbo and strap evidence](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md). Standalone targets require `--board ud4p` (Gigabyte GA-X99-UD4P F23c), `--board t5810` or `--board t7810` (Dell A34). Keep EFI, guest images and numbered `V4P-xxx.TXT` captures private. **Stop before physical execution, ROM assembly or deployment pending review and the existing hardware prerequisites.**
+
+- 10 Q35/OVMF boots, 56 logical CPU samples and zero ASSERTs. Includes a 32-thread virtual UD4P test, two-package T7810 topology, isolated synthetic decoders and wrong-size store rejection. Full native readings, F23c HOB interpretation, actual turbo limits and effective strap behavior await physical validation.
+- Production `bin/<board>/V4TurboProbe.efi` and matching removable-media copies passed the executable audit. UD4P SHA-256 `689f37f1401adff8c3b0cc8801193d2be0421d5636a35ef9b394974b7afc934e`, T5810 `47a8d8b90872a9196dda518f8e40a792aa3a41ba972ebbf2a3a1454859ecce7a`, T7810 `6fa34e915917fcb2021e8afa6435c22e1118507b8d085b3314bc926b8c7bb206`.
+
 
 ## 2026-12-21 · Shared C612 boot diagnostics and one-shot Setup
 

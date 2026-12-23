@@ -41,6 +41,7 @@
 /Setup-variables.txt
 /SMBIOS-*.TXT
 /STRAP-*.TXT
+V4P-[0-9][0-9][0-9].TXT
 /v4Log.7z
 /Xeon-E5-26xx-v4-BCLK.log
 
