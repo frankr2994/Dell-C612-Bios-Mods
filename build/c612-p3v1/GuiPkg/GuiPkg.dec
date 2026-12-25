@@ -1,8 +1,0 @@
-[Defines]
-  DEC_SPECIFICATION              = 0x0001001A
-  PACKAGE_NAME                   = GuiPkg
-  PACKAGE_GUID                   = 5810D301-C612-4A34-8B2E-202612190001
-  PACKAGE_VERSION                = 3.1
-
-[Includes]
-  .

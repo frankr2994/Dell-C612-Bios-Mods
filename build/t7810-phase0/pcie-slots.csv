@@ -1,7 +1,0 @@
-Slot,Connector,RootOwner,PrimaryRootBDF,PossibleSiblingFunctions,Type9Handle,Type9SlotID,Type9Width,Type9StaticDevFn,Type9BusSource,DSDTPath,ADR,IntelSetupOffset,QID,DiscoveryValues,Failsafe,StockEvidence
-1,PCIe 3.0 x8,IIO 0,00:01.0,00:01.1,0x001F,1,0x0B,0x00,Root secondary bus,PCI0.BR1A/BR1B,0x00010000/0x00010001,0x0534,0x253,0/1,1,SmbiosBoard 0x0601 and IioInit data
-2,PCIe 3.0 x16,IIO 0,00:02.0,00:02.1/2/3,0x0020,2,0x0D,0x00,Root secondary bus,PCI0.BR2A/BR2B/BR2C/BR2D,0x00020000/0x00020001/0x00020002/0x00020003,0x052C,0x254,0/4,4,SmbiosBoard 0x05EE and IioInit data
-3,PCIe 2.0 x1,PCH RP03,00:1C.2,,0x0021,3,0x08,0x00,Root secondary bus,PCI0.RP03,0x001C0002,,,,,SmbiosBoard 0x05DB
-4,PCIe 3.0 x16,IIO 0,00:03.0,00:03.1/2/3,0x0022,4,0x0D,0x00,Root secondary bus,PCI0.BR3A/BR3B/BR3C/BR3D,0x00030000/0x00030001/0x00030002/0x00030003,0x0530,0x255,0/4,4,SmbiosBoard 0x05C8 and IioInit data
-5,PCIe 2.0 x4,PCH RP05,00:1C.4,,0x0023,5,0x0A,0x00,Root secondary bus,PCI0.RP05,0x001C0004,,,,,SmbiosBoard 0x05B5
-6,PCI,PCH RP02 to PCI bridge,00:1C.1,,0x0024,6,0x05,0x10,Second bridge secondary bus; slot device 02.0,PCI0.RP02.BR6F,0x001C0001/0x00000000,,,,,SmbiosBoard 0x0598 / 0x05A5 / 0x063A
