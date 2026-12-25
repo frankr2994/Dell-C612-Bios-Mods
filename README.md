@@ -4,6 +4,7 @@ Cross-board Option ROM, EFI driver, microcode, ME, and Secure Boot update review
 
 ## Scope
 
+- [`docs/firmware/component-update-playbook.md`](docs/firmware/component-update-playbook.md) — Practical verification checklist for AMI Aptio V Option ROM, UEFI driver, compression/FV budget, and Secure Boot `dbx` updates.
 - [`docs/firmware/x99-c612-update-review.md`](docs/firmware/x99-c612-update-review.md) — Static review of Intel RST/RSTe, Intel PRO/1000 & Gigabit EFI/PXE, EDK2 drivers, Secure Boot dbx, and microcode/ME candidates.
 - [`docs/firmware/x99-c612-update-list.csv`](docs/firmware/x99-c612-update-list.csv) — 58-entry candidate update list.
 - [`docs/firmware/x99-c612-version-evidence.csv`](docs/firmware/x99-c612-version-evidence.csv) — 54-row payload digest, size, and version evidence table.
