@@ -1,6 +1,17 @@
 # Dell C612 BIOS Mods (Precision T5810 A34)
 
-Research, static firmware analysis, and offline UEFI tooling for the **Dell Precision T5810** workstation (Intel C612 / Grantley / BIOS **A34**).
+Research, static firmware analysis, and offline UEFI tooling for the **Dell Precision T5810** workstation (Intel C612 / Grantley / BIOS **A34**), along with dedicated per-device and silicon research branches.
+
+## Research Branches
+
+| Branch | Focus |
+|---|---|
+| `main` | Full repository baseline and integration history. |
+| `research/dell-t5810` | Dell Precision T5810 A34 phases (`p1v1`–`p5v5`), shared C612 packages, `T5810Probe` v3/v4, PCIe/NVMe & EC fan-control audits. |
+| `research/dell-t7810` | Dell Precision T7810 A34 dual-socket Phase 0 audit and shared C612 packages. |
+| `research/gigabyte-x99-ud4p` | Gigabyte GA-X99-UD4P F23c/F23f firmware research, setup exports, board baseline, and diagnostic probes. |
+| `research/haswell-broadwell-cpu` | Non-device-specific Haswell-EP v3 (`0x306F2`) & Broadwell-EP v4 (`0x406F1`) CPU research, TBU reference & code, MSR/FIT guides, and official public Intel datasheets. |
+| `research/x99-c612-firmware-components` | Cross-board Option ROM, EFI driver, microcode/ME, and Secure Boot `dbx` update review and audit playbook. |
 
 ## Status
 
