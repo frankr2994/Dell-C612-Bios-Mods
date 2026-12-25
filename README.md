@@ -5,7 +5,9 @@ Non-device-specific silicon and firmware research for **Intel Xeon E5 v3 (Haswel
 ## Scope
 
 - [`docs/datasheets/`](docs/datasheets/README.md) — Official public Intel datasheets, register manuals, specification updates, and SDM Vol. 4 MSR reference (Haswell-EP E5 v3 `330783`/`330784`, Broadwell-EP E5 v4 `333809`/`333810`/`333811`, C610/X99 PCH `330788`/`330789`, SDM Vol. 4 `335592`).
-- [`docs/firmware/haswell-ep-v3-tbu-reference.md`](docs/firmware/haswell-ep-v3-tbu-reference.md) — Board-agnostic Haswell-EP v3 (`0x306F2`) Turbo Boost Unlock (TBU) technical reference (FIT/microcode prerequisites, `MSR 0x150` OC Mailbox, `MSR 0x1AD..0x1AF` + bit 63 semaphore, multi-socket handling, late microcode loading, C3/C6 & S3 caveats).
+- [`docs/firmware/haswell-vs-broadwell-msr-cheatsheet.md`](docs/firmware/haswell-vs-broadwell-msr-cheatsheet.md) — Side-by-side Haswell-EP (`06_3F`) vs. Broadwell-EP (`06_4F`) MSR & register quick-reference.
+- [`docs/firmware/intel-fit-and-microcode-guide.md`](docs/firmware/intel-fit-and-microcode-guide.md) — Board-agnostic Intel FIT Type 0/1 layout, `C_V=1` checksum math, microcode header validation, and early-FV compaction rules.
+- [`docs/firmware/haswell-ep-v3-tbu-reference.md`](docs/firmware/haswell-ep-v3-tbu-reference.md) — Board-agnostic Haswell-EP v3 (`0x306F2`) Turbo Boost Unlock (TBU) technical reference.
 - [`reference/tbu-v3/`](reference/tbu-v3/README.md) — Standalone, board-agnostic, compile-time write-locked (`TBU_V3_ALLOW_HW_WRITE == 0`) EDK2 reference implementation for v3 TBU inspection, per-package ratio/undervolt programming, and BSP+AP late microcode loading.
 - [`docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md`](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md) — Broadwell-EP turbo ratio table (`MSR 0x1AD..0x1AF`, `0x1AC[63]`), `GenericComponentPeiEntry` trace, and 125 MHz+ BCLK / DMI-PEG strap evidence.
 - [`docs/firmware/xeon-e5-26xx-v4-bclk-log.txt`](docs/firmware/xeon-e5-26xx-v4-bclk-log.txt) — Compiled Xeon E5-26xx v4 BCLK / DMI / PEG strap test log and summary.
