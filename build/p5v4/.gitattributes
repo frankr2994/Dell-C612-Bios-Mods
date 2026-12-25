@@ -1,3 +1,0 @@
-* text eol=lf
-*.efi binary
-*.cmd text eol=crlf
