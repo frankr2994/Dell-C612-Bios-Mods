@@ -208,3 +208,5 @@ Thumbs.db
 /build/c612-p3v2/GuiPkg/C612Gui[57]810.inf
 /build/c612-p4v2/DxePkg/C612ModInitDxe[57]810.inf
 C612-LOGS/
+# T5810 v3 private one-boot settings and hardware snapshots
+T5810-[0-9][0-9][0-9]/

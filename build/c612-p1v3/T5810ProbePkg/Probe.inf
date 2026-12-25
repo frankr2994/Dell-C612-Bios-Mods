@@ -1,0 +1,55 @@
+[Defines]
+ INF_VERSION = 0x0001001B
+ BASE_NAME = T5810Probe
+ FILE_GUID = 01e814e6-07a8-45ce-8cef-68164cc0a150
+ MODULE_TYPE = UEFI_APPLICATION
+ VERSION_STRING = 3.0
+ ENTRY_POINT = UefiMain
+
+[Sources]
+ ProbeMain.c
+ Cpu.c
+ Platform.c
+ Policy.c
+ Inventory.c
+ Stores.c
+ Stores.h
+ Probe.h
+
+[Sources.X64]
+ X64/MsrSafe.nasm
+
+[Packages]
+ MdePkg/MdePkg.dec
+ ConfigLib/ConfigLib.dec
+
+[LibraryClasses]
+ UefiApplicationEntryPoint
+ UefiLib
+ BaseLib
+ BaseMemoryLib
+ IoLib
+ PrintLib
+ UefiBootServicesTableLib
+ UefiRuntimeServicesTableLib
+ MemoryAllocationLib
+ DevicePathLib
+
+[Protocols]
+ gEfiLoadedImageProtocolGuid
+ gEfiSimpleFileSystemProtocolGuid
+ gEfiDevicePathProtocolGuid
+ gEfiBlockIoProtocolGuid
+ gEfiSmbiosProtocolGuid
+ gEfiDriverBindingProtocolGuid
+ gEfiPciIoProtocolGuid
+ gEfiPciRootBridgeIoProtocolGuid
+ gEfiMpServiceProtocolGuid
+ gEfiSmbusHcProtocolGuid
+ gEfiGraphicsOutputProtocolGuid
+
+[Guids]
+ gEfiAcpi20TableGuid
+ gEfiGlobalVariableGuid
+ gEfiImageSecurityDatabaseGuid
+ gEfiCertSha256Guid

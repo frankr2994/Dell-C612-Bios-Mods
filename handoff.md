@@ -1,5 +1,13 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-24 · T5810Probe v3 single-launch collector, offline
+
+[Instructions](build/c612-p1v3/README.md) · [Source and local EFI manifest](build/c612-p1v3/SHA256SUMS.txt) · [Private capture decoder](build/c612-p1v3/decode.py). For stock T5810 A34, use **v3** in place of the older p1v2, shared C612Probe and V4TurboProbe launch sequence. The frozen p1v2 application could unregister a prior firmware #GP handler. The replacement uses a per-CPU private IDT and verifies restoration. Other boards and prior packages are unchanged.
+
+- Local `build/c612-p1v3/bin/t5810/T5810Probe.efi` and equivalent removable-media copy, 60,416 B, SHA-256 `2c926ee03566f5a1dee588592ea95d3aaec5d0393caced044393b98581c86c8f`. Eleven Q35/OVMF cases passed, including synthetic v3/v4, wrong-board/BIOS and invalid-size refusal, a 32-thread fixture and fixed-USB refusal. No firmware ASSERTs. One guarded RDMSR site, no WRMSR or port OUT.
+- Keep the entire numbered `T5810-000` style folder private. Includes a combined log and verified raw Setup and IntelSetup backups, with conditional BifurcationData and ModConfig backups. The offline decoder maps all 5,379 A34 IFR questions and marks missing values unavailable.
+- **Stop before physical execution pending bench approval and recovery verification.** One preboot snapshot cannot verify real S3 resume, OS state, external SPI recovery or flash readiness. No BIOS images, write gates or deployment permissions changed.
+
 ## 2026-12-22 · V4TurboProbe v1 offline
 
 [Read-only X64 probe, build and tests](build/c612-p1v2/README.md) · [Manifest](build/c612-p1v2/SHA256SUMS.txt) · [Turbo and strap evidence](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md). Standalone targets require `--board ud4p` (Gigabyte GA-X99-UD4P F23c), `--board t5810` or `--board t7810` (Dell A34). Keep EFI, guest images and numbered `V4P-xxx.TXT` captures private. **Stop before physical execution, ROM assembly or deployment pending review and the existing hardware prerequisites.**
