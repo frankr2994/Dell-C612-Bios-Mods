@@ -5,10 +5,12 @@ Non-device-specific silicon and firmware research for **Intel Xeon E5 v3 (Haswel
 ## Scope
 
 - [`docs/datasheets/`](docs/datasheets/README.md) — Official public Intel datasheets, register manuals, specification updates, and SDM Vol. 4 MSR reference (Haswell-EP E5 v3 `330783`/`330784`, Broadwell-EP E5 v4 `333809`/`333810`/`333811`, C610/X99 PCH `330788`/`330789`, SDM Vol. 4 `335592`).
+- [`docs/firmware/haswell-ep-v3-tbu-reference.md`](docs/firmware/haswell-ep-v3-tbu-reference.md) — Board-agnostic Haswell-EP v3 (`0x306F2`) Turbo Boost Unlock (TBU) technical reference (FIT/microcode prerequisites, `MSR 0x150` OC Mailbox, `MSR 0x1AD..0x1AF` + bit 63 semaphore, multi-socket handling, late microcode loading, C3/C6 & S3 caveats).
+- [`reference/tbu-v3/`](reference/tbu-v3/README.md) — Standalone, board-agnostic, compile-time write-locked (`TBU_V3_ALLOW_HW_WRITE == 0`) EDK2 reference implementation for v3 TBU inspection, per-package ratio/undervolt programming, and BSP+AP late microcode loading.
 - [`docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md`](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md) — Broadwell-EP turbo ratio table (`MSR 0x1AD..0x1AF`, `0x1AC[63]`), `GenericComponentPeiEntry` trace, and 125 MHz+ BCLK / DMI-PEG strap evidence.
 - [`docs/firmware/xeon-e5-26xx-v4-bclk-log.txt`](docs/firmware/xeon-e5-26xx-v4-bclk-log.txt) — Compiled Xeon E5-26xx v4 BCLK / DMI / PEG strap test log and summary.
 - [`docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf`](docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf) — Research document on X99 Xeon DMI/PEG ratio lock behavior.
-- [`build/p4v4/tbu-static-notes.md`](build/p4v4/tbu-static-notes.md) — Haswell-EP v3 (`0x306F2`) / Broadwell-EP v4 (`0x406F1`) microcode, FIT, and Turbo Boost Unlock (TBU) static audit.
+- [`build/p4v4/tbu-static-notes.md`](build/p4v4/tbu-static-notes.md) — Dell A34 Haswell-EP v3 (`0x306F2`) / Broadwell-EP v4 (`0x406F1`) microcode, FIT, and TBU static audit.
 - [`build/c612-p1v2/`](build/c612-p1v2/README.md) — Standalone read-only `V4TurboProbe` UEFI collector for multi-board CPU turbo, strap, and MSR sampling (`--board ud4p|t5810|t7810`).
 
 ## Related Branches

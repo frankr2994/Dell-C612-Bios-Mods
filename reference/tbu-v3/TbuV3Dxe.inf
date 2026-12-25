@@ -1,0 +1,23 @@
+[Defines]
+  INF_VERSION                    = 0x00010017
+  BASE_NAME                      = TbuV3Lib
+  FILE_GUID                      = 306F2000-C612-4E53-9A01-202612250001
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = TbuV3Lib|DXE_DRIVER UEFI_APPLICATION
+
+[Sources]
+  TbuV3.h
+  TbuV3Core.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+
+[Protocols]
+  gEfiMpServiceProtocolGuid
