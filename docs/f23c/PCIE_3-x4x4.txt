@@ -1,0 +1,27 @@
+// Script File Name : BIOSData.txt
+// Created on 12/01/26 at 20:54:39    
+// Copyright (c)2018 American Megatrends, Inc.
+// AMISCE Utility. Ver 5.03.1115
+
+HIICrc32= 48120C7B
+
+// FORM SET
+// GUID	= ec87d643-eba4-4bb5-a1e5-3f3e36b20da9
+// Title	= Chipset
+// Help	= Press <Enter> to select the Chipset options.
+// Class	= 02
+// SubClass	= 00
+
+// FORM
+// FORM ID	= 76
+// Title	= IIO 0
+
+Setup Question	= IOU2 (IIO PCIe Port 1)
+Token	=219	// Do NOT change this line
+Offset	=539
+Width	=01
+BIOS Default	=[FF]Auto 
+Options	=*[00]x4x4	// Move "*" to the desired Option
+         [01]x8
+         [FF]Auto
+
