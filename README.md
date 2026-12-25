@@ -5,6 +5,8 @@ Non-device-specific silicon and firmware research for **Intel Xeon E5 v3 (Haswel
 ## Scope
 
 - [`docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md`](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md) — Broadwell-EP turbo ratio table (`MSR 0x1AD..0x1AF`, `0x1AC[63]`), `GenericComponentPeiEntry` trace, and 125 MHz+ BCLK / DMI-PEG strap evidence.
+- [`docs/firmware/xeon-e5-26xx-v4-bclk-log.txt`](docs/firmware/xeon-e5-26xx-v4-bclk-log.txt) — Compiled Xeon E5-26xx v4 BCLK / DMI / PEG strap test log and summary.
+- [`docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf`](docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf) — Research document on X99 Xeon DMI/PEG ratio lock behavior.
 - [`build/p4v4/tbu-static-notes.md`](build/p4v4/tbu-static-notes.md) — Haswell-EP v3 (`0x306F2`) / Broadwell-EP v4 (`0x406F1`) microcode, FIT, and Turbo Boost Unlock (TBU) static audit.
 - [`build/c612-p1v2/`](build/c612-p1v2/README.md) — Standalone read-only `V4TurboProbe` UEFI collector for multi-board CPU turbo, strap, and MSR sampling (`--board ud4p|t5810|t7810`).
 

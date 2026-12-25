@@ -1,0 +1,146 @@
+XEON E5-26xx v4  |  BCLK / DMI / PEG TEST LOG  |  compiled 2026-12-17
+=====================================================================
+Target       125 MHz CPU BCLK with 5:4 divider, DMI/PEG near 100 MHz
+Tested       E5-2697A v4 on Gigabyte GA-X99-UD4P, stock F23c
+Result       3/3 staged at 125.04 MHz.  0/3 retained 125 MHz at shell.
+             All three returned to ICC Current and Boot = 100 MHz / 5:5.
+             No verified CPU speed gain. DMI/PEG outputs unmeasured.
+Scope        One CPU and board. Other E5-26xx v4 SKUs remain open.
+
+Key          [READ] captured values    [CODE] firmware disassembly
+             [INFER] interpretation    [OPEN] missing evidence
+             Ratio 00 = 5:5 (1.00x)    Ratio 01 = 5:4 (1.25x)
+             All capture IDs below refer to .TXT files.
+
+[00] PLATFORM  |  CLOCK-002 through CLOCK-004, GEAR-000
+  SMBIOS     X99-UD4P-CF / F23c / 2018-06-15 / board rev x.x
+  CPU        CPUID 000406F1 / platform ID 0 / microcode 0B00002E
+  Image      X99UD4P.23c / 16 MiB / ME 9.1.37.1002
+  SHA256     27abdc6ac0e50d6d6ca0e937c0a7ab1efe8d2c53c46532b68f0cb1a5fb955517
+  [OPEN]     Physical PCB revision unconfirmed. Offsets below are F23c.
+
+[01] MULTIPLIER  |  CLOCK-000, GEAR-000
+  [READ] MSR 0xCE  = 0x20080C3BF2811A00  max non-turbo 26x, bit 28 set
+         MSR 0x1AD = 0x1F1F1F2021222424
+         Active cores     1-2    3    4    5    6-16
+         Turbo limit       36   34   33   32      31  x
+         Active-core count rows 1-16 passed Setup visibility/edit checks.
+         Turbo Per Core Limit Control = Auto. Individual rows hidden.
+  [OPEN] No above-stock multiplier verified under load.
+
+[02] M.I.T. GEAR CONTROL  |  CLOCK-000 through CLOCK-004
+  [READ] Setup form 285D / question 000F / Setup[0042], 4 bytes
+         Q0350 -> ProcMitAttrib[07] = 01  CPU Base Clock visible
+         Q0351 -> ProcMitAttrib[08] = 00  gear and Host/PCIe rows hidden
+         Manual mode clears a separate edit condition.
+         FF:1E.3 / 8086:6FC0 / CAPID4[94] = 24038EA1, bit 8 clear
+         MSR 0x194 = 0 on all 32 logical CPUs. Bits 19:17 all zero.
+  [CODE] GenericComponentDxe 8835D63E-7F59-485A-99B8-18D6C70E8FF5
+         RVA 22AF7 PCI check passes. RVA 22B2E mask 000E0000 fails.
+         Provider +7F1D = 01 rejection, +7F2B = 01 BCLK, +7F2C = 00 gear.
+         Selector 6 record 0 offsets 6BB/6BC -> ProcMitAttrib[07/08].
+         Setup RVAs 7880/C2A8 copy the provider values.
+  [READ] SMBus 7-bit 6A  8F FF 00 11 06 06     likely IDT 9DB633 buffer
+                     6D  85 FF 00 40 01 43 07  unidentified
+         Neither matched callback 11E74. Both markers stayed EDCBA987.
+  [CODE] IccPlatform supplies BCLK capability later in DXE. See [07].
+  [OPEN] What sets Flex Ratio before the shell runs?
+
+[03] CHIPSET ICC CONTROL  |  IccForm, CLOCK-000, GEAR-000
+  [READ] Server ME Debug (11) -> Server ME General (12)
+         -> Override ICC Clock Enables (15) -> DMI/PEG Ratio Q10B5
+         Live HII found both child links, zero direct links into form 11.
+         IntelSetup[1304/130D/1311] = 01/01/01. Row suppression false.
+         IntelSetup[12EB] = 00 override off, outer gray-out active.
+         IntelSetup[1301] = 00 saved ratio. AMIBCP default 5:5.
+         SendForm UI unreliable. UMAF rebooted. No verified menu edit.
+  [CODE] Saved ratio source = IccData[09]. GearProbe v1 labeled [0A]
+         as ratio. Both were 00 in this capture.
+
+[04] CPU AND ICC CHECKS  |  GEAR-000
+  [READ] Guarded RDMSR 0x61E -> #GP(0) in UEFI Shell. Guard test passed.
+         WRMSR SKIPPED after read fault. Original verdict misreports a
+         write fault. No evidence here for a permanent fuse or PEI fault.
+         ICC BCLK mask 00000002, Clock 1 range 42.857-540.000 MHz.
+         Current / Boot / Default = 100.00 MHz / 00. Range is advertised.
+
+[05] COLD RESET AND LIVE TRIALS  |  STRAP-000 through STRAP-005
+  [READ] SetBootClockSettings requested Clock 1, 125.00 MHz / 01, mode 4.
+         Pair IDs    Immediate Boot    Next shell Current / Boot (MHz)
+         000 -> 001   125.04 / 01       100.00 / 00    100.00 / 00
+         002 -> 003   125.04 / 01       100.00 / 00    100.00 / 00
+         004 -> 005   125.04 / 01       100.00 / 00    100.00 / 00
+         ME GS_SHDW1 changed 00000200 -> 00000201 across reset.
+         First pair Turbo Auto. Later pairs Turbo disabled, CPU 20x,
+         uncore 20x, memory code 0640. 125.04 was a stored setting.
+
+  [READ] 003  Late H_GS write succeeded. Read back 60000001.
+         005  Late SetCurrentClockSettings returned 1C. H_GS = 13000BF0.
+         Both trials had 50/50 HFS samples = 1E000255. Shadow 00000201.
+         ICC Current and Boot stayed 100.00 / 00. Both timer estimates
+         stayed 100.00 MHz. Watchdog armed/disarmed. Recovery untested.
+  [CODE] IccOverClocking RVA 0F8B-0F9A compares requested 01 to current
+         record bits 21:20 = 00. Mismatch returns 1C at 0FA4 before set.
+
+[06] BOOT HANDOFF  |  HANDOFF-000 through HANDOFF-005
+  [READ] Baseline -> post-staging       GS_SHDW1          Current / Boot
+         000 -> 001   v1               200 -> 201        100 / 100 MHz
+         002 -> 003   v2 Auto          200 -> 201        100 / 100 MHz
+         004 -> 005   v3 Manual 100    200 -> 201        100 / 100 MHz
+         Auto HostClk = 0, Manual = 10000. GearRatio = 10000.
+         Manual Setup[003A] = 000007D2, [003E/0042/004A] = 0000FFFF.
+         HOB[23F8] Auto 5AA50000, Manual 5AA50001. Meaning unresolved.
+         Clock HOB 9EBF6CC1-B7CD-4D6D-AAC9-665755183A18, length 2400
+         v2/v3 [06C9/06D7/06D8] = 01/01/00, [23CC] = 0, bit 11 clear.
+         HANDOFF-005 against PCH PM timer
+           TSC   2600.02 MHz / 26 = 100.00 MHz nominal estimate
+           APERF 2000.01 MHz / 20 = 100.00 MHz fixed-ratio estimate
+
+[07] WHERE THE REQUEST MAY BE LOST  |  F23c disassembly + [05/06]
+  [CODE] UncoreInitPeim checkpoint 53 -> GenericComponentPei FFC2945C.
+         FFC29462 exits if +6393 = 00, ahead of RDMSR 61E at FFC29487
+         and H_GS = 60000001. Bit 11 marks entry toward that write.
+  [INFER] Rejection +6385 = 01 and no external clock match likely left
+         +6393 clear. No PEI equivalent of the DXE writer was found.
+         Consistent with a skipped ramp before MeUma DRAM_INIT_DONE.
+         Shell H_GS = 13000BF0. No direct pre-DRAM trace.
+  [CODE] IccPlatform 14257B56-36C7-429E-9A5E-BF0996D59D73
+         RVA 1F4A-1F8C sets record 0 [6BB] = 01 via SetRecord(0).
+         DXE can refresh HOB[06D7]. Shell value cannot prove PEI state.
+         RVA 1E42 normalizes Auto HostClk 0 to 10000. At 1FA5-1FD0
+         default host clock and matching current/requested ratio 00
+         select ResetClockToDefault(1).
+  [INFER] Likely explains Boot reverting in both modes. Exact caller and
+         timing remain unconfirmed by the retained shell snapshots.
+
+[08] OTHER IMAGES  |  offline comparison only
+  UD5 WIFI F24c    ME 9.1.37.1002 / ucode 0B00002E / Setup gear 43
+  UD5 WIFI F22     ME 9.1.37.1002 / ucode 0B00001B / Setup gear 42
+  UD4P F23f mod    ME 9.1.40.1000 / ucode 0B000041
+  Both UD5 builds retain the CAPID4 and Flex Ratio checks. ICC forms
+  and checked defaults match. UD4P F23c/F23f provider bodies match.
+  [UNVERIFIED] UD5 WIFI + E5-2680 v4 owner reported 125 MHz, ~3.6 GHz,
+  some instability. BIOS, ratio, menu path and clock evidence missing.
+
+[09] REBUILD CHECKS AND RISKS  |  offline only
+  UEFIReplace 0.28.0 identical Setup replacement changed 5,371,106 bytes.
+  Startup AP data at image offset FFD000 became FF. Rebuild rejected.
+  Setup volume only [280000,BF0000) preserved outside bytes and Startup AP.
+  1,319 decoded bodies per image. Only free space differed. Neither trial
+  was boot-tested. Both discarded.
+  Forcing the PEI gate risks a fault even at defaults. Stock code reads
+  61E before checking the shadow and uses it to terminate warm resets.
+  Bypassing that check risks a reset loop. No validated PEI patch.
+
+[10] OPEN TESTS / DATA WANTED FROM OTHER BOARDS
+  - Manual 101 MHz / 5:5 control. Compare HostClk, ICC and PM timer.
+  - Same CPU on stock UD4P F22. Record actual microcode and MSR reads.
+    The F22 comparison in [08] is for the UD5 WIFI.
+  - Capture PEI +6393 and clock flags before DXE refresh. Identify the
+    first point where Boot returns to defaults and who wrote it.
+  - For any claimed 125 MHz run, include board/rev, BIOS, CPU, microcode,
+    menu path, active ratio, measured BCLK, independent DMI/PEG clocks,
+    load stability and device enumeration. PCIe link speed alone cannot
+    establish the reference clock. Check both U.2 drives on PCIE_3.
+
+END  |  Source notes: F23c Firmware Research.md + capture IDs above
