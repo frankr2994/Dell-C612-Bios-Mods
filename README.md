@@ -1,8 +1,10 @@
-# Haswell-EP & Broadwell-EP CPU Research Branch (`research/haswell-broadwell-cpu`)
+# Broadwell-EP v4 Turbo Boost Unlock Experiment (`experiment/broadwell-v4-tbu`)
 
-Non-device-specific silicon and firmware research for **Intel Xeon E5 v3 (Haswell-EP, `0x306F2`)** and **Xeon E5 v4 (Broadwell-EP, `0x406F1`)** processors on LGA2011-3 (X99 / C612).
+Experimental branch cut from `research/haswell-broadwell-cpu` for investigating **Intel Xeon E5 v4 (Broadwell-EP, `0x406F1`)** turbo ratio overrides (`MSR 0x1AC[63]` / `0x1AD..0x1AF`), rev-0 microcode behavior, and BCLK/strap alternatives.
 
-## Scope
+- **Start here:** [`docs/firmware/broadwell-v4-tbu-experiment-plan.md`](docs/firmware/broadwell-v4-tbu-experiment-plan.md)
+
+## Included Reference & Tooling (from `research/haswell-broadwell-cpu`)
 
 - [`docs/datasheets/`](docs/datasheets/README.md) — Official public Intel datasheets, register manuals, specification updates, and SDM Vol. 4 MSR reference (Haswell-EP E5 v3 `330783`/`330784`, Broadwell-EP E5 v4 `333809`/`333810`/`333811`, C610/X99 PCH `330788`/`330789`, SDM Vol. 4 `335592`).
 - [`docs/firmware/haswell-vs-broadwell-msr-cheatsheet.md`](docs/firmware/haswell-vs-broadwell-msr-cheatsheet.md) — Side-by-side Haswell-EP (`06_3F`) vs. Broadwell-EP (`06_4F`) MSR & register quick-reference.
