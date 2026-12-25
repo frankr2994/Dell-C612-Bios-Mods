@@ -4,6 +4,7 @@ Non-device-specific silicon and firmware research for **Intel Xeon E5 v3 (Haswel
 
 ## Scope
 
+- [`docs/datasheets/`](docs/datasheets/README.md) — Official public Intel datasheets, register manuals, specification updates, and SDM Vol. 4 MSR reference (Haswell-EP E5 v3 `330783`/`330784`, Broadwell-EP E5 v4 `333809`/`333810`/`333811`, C610/X99 PCH `330788`/`330789`, SDM Vol. 4 `335592`).
 - [`docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md`](docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md) — Broadwell-EP turbo ratio table (`MSR 0x1AD..0x1AF`, `0x1AC[63]`), `GenericComponentPeiEntry` trace, and 125 MHz+ BCLK / DMI-PEG strap evidence.
 - [`docs/firmware/xeon-e5-26xx-v4-bclk-log.txt`](docs/firmware/xeon-e5-26xx-v4-bclk-log.txt) — Compiled Xeon E5-26xx v4 BCLK / DMI / PEG strap test log and summary.
 - [`docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf`](docs/firmware/X99-Xeon-DMI-PEG-Ratio-Lock.pdf) — Research document on X99 Xeon DMI/PEG ratio lock behavior.
