@@ -4,7 +4,7 @@
 
 **No all-core unlock demonstrated.** At 100 MHz BCLK, the board stored a 32× request for 6–16 active cores. The preboot measurements and the Windows 16-worker runs stayed near 3.10 GHz. A 30× request for 16 active cores did reduce the measured preboot ratio to 30×.
 
-**Latest result** — The [F23c mailbox trace](#december-26--mailbox-review) found two command pairs after the selector. With no indexed override, the modeled ratio was 36× for all three profiles. The [next test](#next-test) would check that assumption from retained firmware data.
+**Latest result** — [V4P-010](#v4p-010) (`V4TurboProbe 1.2`) captured matching HOB and DXE slot tables with `flags=1A`, `branch=01`, `marker=01` and zero nonzero working overrides across all 24 slots, ruling out a hidden 31× indexed override in F23c's post-selector mailbox path. The [next step](#next-test) resets C6/C7 to Auto, optionally baselines read-only `MSR 0x150` mailbox status codes on stock F23c, and prepares Step 4 (rev-0 microcode on `M_BIOS` with stock F23c kept on `B_BIOS`).
 
 This is the chronological record for branch `experiment/broadwell-v4-tbu`. It covers the earlier clock work, the direct selector tests and the idle-state investigation. Each entry records what changed, what the hardware showed and why the next test followed. The [experiment plan](broadwell-v4-tbu-experiment-plan.md) tracks proposed work. The [measurement tables](broadwell-v4-tbu-ud4p-findings.md) and [F23c code trace](ud4p-f23c-ratio-and-idle-trace.md) contain the supporting detail.
 
@@ -14,7 +14,7 @@ This is the chronological record for branch `experiment/broadwell-v4-tbu`. It co
 - **Success criterion** — Repeated sustained 32× with all 16 physical cores busy at 100 MHz BCLK would establish a one-bin gain. A 36× all-core claim would require separate measurements. At five active cores, 32× is already a factory setting.
 - **Evidence types** — A Setup request, a retained firmware handoff record (HOB), CPU register readback and a measured clock answer different questions. The UEFI frequency windows sample the bootstrap processor (BSP). Windows supplies the controlled multicore measurements. Firmware disassembly describes possible execution paths. QEMU validates tooling only.
 - **Clock and revisions** — The ratio trials used stock F23c. UEFI reported microcode `0x0B00002E` through a passive latch, consistent with the stock image. Windows reported `0x0B000038` in the registry. The runs do not isolate a microcode effect. No modified BIOS or revision-zero boot was tested in this series.
-- **Capture names** — Times below are local capture times. IDs refer to the saved workspace filenames with the `.TXT` suffix omitted. Several USB captures have `file=V4P-000.TXT` in their header. Use the RTC, profile and saved filename together. The available probe files are `V4P-000` and `V4P-005` through `V4P-009`. No results are inferred for the missing numbers.
+- **Capture names** — Times below are local capture times. IDs refer to the saved workspace filenames with the `.TXT` suffix omitted. Several USB captures have `file=V4P-000.TXT` in their header. Use the RTC, profile and saved filename together. The available probe files are `V4P-000` and `V4P-005` through `V4P-010`. No results are inferred for the missing numbers.
 
 ## Through December 17 — Clock and firmware groundwork
 
@@ -138,13 +138,29 @@ In V4P-005 through V4P-009 the bootstrap thread requested 26× and the other 31 
 
 Built December 26 for the UD4P only. The [probe](../../build/c612-p1v2/README.md) now reports the policy flags, branch input, pre-command marker and 24 indexed response and working dwords from each available copy. The comparison distinguishes absent data from zero values. The USB image and named application are identical, 52,224 bytes, SHA-256 `c1d1a1a66d39251b283e08cdf8e87d0f6775fe818583a10b41b3d240e2bea786`. The prior binary is preserved locally as `V4TurboProbe-1.1.efi`.
 
-The executable audit found one RDMSR site, no WRMSR and no direct port outputs. Four Q35/OVMF boots passed. Synthetic data exercised unequal working slots, the highest index and a short provider mapping. No physical 1.2 result has been recorded yet.
+The executable audit found one RDMSR site, no WRMSR and no direct port outputs. Four Q35/OVMF boots passed. Synthetic data exercised unequal working slots, the highest index and a short provider mapping.
+
+### V4P-010
+
+**December 26, 07:31:24** — First physical capture with [V4TurboProbe 1.2](../../build/c612-p1v2/README.md) on stock F23c, 32× profile, 100 MHz BCLK and 8× RDIMMs. BIOS settings were unchanged from `V4P-009` (`c6_AC=2` still Enabled). The pre-registered criteria predicted zero working overrides if the modeled 36× path held, or a working override of 31× if an indexed entry was capping the path.
+
+**Result** — The zero-override prediction matched, with zero differences between the retained HOB and live DXE provider (`SLOTS_COMPARE flags_diff=0 branch_diff=0 marker_diff=0 response_diffs=0 working_diffs=0`). Both copies reported `flags=1A` (bit 1 set), `branch=01`, `marker=01`, `nonzero_working=0` across all 24 slots, `response_raw=00000024` (36×) in slots `0–15` and `00000000` in slots `16–23`. Baseline state matched `V4P-009`: `MSR 0x1AD`/`0x1AE` held the 32× table (`11` differences vs. source), `MSR 0x1AC=0`, `MSR 0x1AF=1F1F1F1F1F1F1F1F`, `MSR 0x08B=0B00002E00000000`, `MSR 0x150=000002000000021C`, `MSR 0x199` was 26× on BSP and 36× on the other 31 threads, `MSR 0x198` was 31× on all 32 threads, all three BSP windows measured 31× (`busy_ratio_x1000=31000`), and `record_A_19D=08` with `C3_report=0`/`C6_report=0`. The read-only probe completed normally; no settings or flash state changed.
+
+A follow-up check of `GenericComponentPeiEntry` (`189C3–189D7`) showed that capability initialization already fills `5F8C + 18h × i` with `[ebx + 0x5CE0]` (`0x24`, 36×) for all 16 cores (`i = 0–15`). Because `19A6E` sets `marker=1` before issuing command `1C`, `response_raw=00000024` cannot distinguish a successful `1C` read returning `0x24` from an early exit on mailbox error `0x80000002` at `19AA1`. See the [V4P-010 trace notes](ud4p-f23c-ratio-and-idle-trace.md#v4p-010).
+
+**Decision** — Rule out a hidden 31× indexed override in F23c's post-selector mailbox path. Stock BIOS configuration and passive F23c handoff checks are now exhausted as explanations for the 31× ceiling. Proceed to Step 4 (rev-0 microcode test) after housekeeping and an optional stock read-only `MSR 0x150` status baseline.
 
 ## Next test
 
-**Pending physical capture.** Boot [V4TurboProbe 1.2](../../build/c612-p1v2/bin/ud4p/EFI/BOOT/BOOTX64.EFI) once with the existing 32× profile, 100 MHz BCLK and installed memory. Retain the next V4P file, expected locally as `V4P-010.TXT`. Compare the [mapped HOB and DXE fields](ud4p-f23c-ratio-and-idle-trace.md#oc-mailbox-after-the-selector). A working override of 31 would give us a candidate limit to investigate. Zero working slots would support the 36× prediction if the helper ran. A marker alone cannot establish command success. Missing copies leave the comparison open.
-
-The component that clears the selector and the mechanism enforcing the observed ceiling remain open questions. Revision-zero firmware work remains a separate proposal. The evidence so far does not establish that it would increase frequency.
+1. **Housekeeping (stock F23c)** — Return C6/C7 State Support in BIOS Setup from Enabled (`c6_AC=2`) back to Auto (`0`) so the baseline configuration is clean before modifying `M_BIOS`.
+2. **Optional stock control (no flash) — read-only `MSR 0x150` mailbox baseline** — Issue only guarded read opcodes already used by F23c (`0x01` capabilities for domains 0/2, `0x10` read V/F, `0x1C` read per-core; no write opcodes `0x11`/`0x1D`) under stock `0x0B00002E` to record exact PCU completion status bytes (`0x150[39:32]`) and data words before comparing against rev 0.
+3. **Step 4 — Rev-0 microcode test (`M_BIOS` only, `B_BIOS` locked on stock F23c)**:
+   - Verify `B_BIOS` holds clean stock F23c and take/verify a current backup before flashing `M_BIOS`.
+   - Build a surgical, FIT-compacted copy of `X99UD4P.23c` removing only the `0x406F1` microcode entry (`FFD321E0`, rev `0x0B00002E`, size `0x7000`), verifying FIT `C_V=1` checksum and preserving Startup AP data (`0xFFD000`) offline before flashing.
+   - Boot strictly to UEFI on the `32×` profile (do not boot Windows at rev 0 due to **BDX90** LLC erratum risk and OS microcode loading). Run `V4TurboProbe 1.2`, `V4TurboTest 1.4` (and the optional read-only `0x150` query) at `MSR 0x08B == 0`.
+   - **Pre-registered decision criteria:**
+     - *If rev 0 holds `0x1AC[63]`, reaches `32×` in `0x198`/`APERF:MPERF`, or changes `0x150` acceptance:* microcode is implicated; next test late-loading stock `0x406F1` microcode (`0x0B000038`+) via `MSR 0x79` to see whether the behavior reverts.
+     - *If rev 0 still clamps at `31×`, clears `0x1AC[63]`, and gives identical `0x150` responses:* rules out microcode as the limiter, confirming PCU ROM / fused enforcement, and pivots the branch to BCLK / 5:4 DMI-PEG strap (Wellsburg ME ICC) or pre-`BIOS_RESET_CPL` PEIM investigation.
 
 ## Maintaining this journal
 

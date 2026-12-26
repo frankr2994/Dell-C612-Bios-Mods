@@ -43,7 +43,7 @@ The only output operation on the host medium is the numbered log. No MSR writes,
 
 ## Offline reproduction
 
-All four UD4P 1.2 Q35/OVMF boots passed with zero ASSERTs, including the 16-core, 32-thread guest. Synthetic cases checked all 24 indexes in both copies, different marker bytes and slot values, a nonzero high word, exact-length and one-byte-short provider mappings, malformed HOBs and an invalid IntelSetup size. The new fields await a physical UD4P capture.
+All four UD4P 1.2 Q35/OVMF boots passed with zero ASSERTs, including the 16-core, 32-thread guest. Synthetic cases checked all 24 indexes in both copies, different marker bytes and slot values, a nonzero high word, exact-length and one-byte-short provider mappings, malformed HOBs and an invalid IntelSetup size. The first physical UD4P 1.2 capture (`V4P-010`) is recorded in the [research journal](../../docs/firmware/broadwell-v4-tbu-research-journal.md#v4p-010).
 
 From the repository root in PowerShell with the project EDK2, NASM, Visual Studio, Python toolchain and QEMU/OVMF installed:
 

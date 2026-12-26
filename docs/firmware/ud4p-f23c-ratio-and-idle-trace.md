@@ -85,6 +85,23 @@ The thread reads were sequential snapshots. All 201 recorded BSP `199` fields in
 
 The indexed fields use stride `18h`. Keep the index distinct from the APIC ID and the active-core count. A set marker would support entry into the helper. It cannot prove that either command completed or that the retained copy reflects the final state.
 
+### V4P-010
+
+On December 26, 2026 at 07:31:24 local time, V4TurboProbe 1.2 captured all five mapped fields from both the retained HOB and live DXE provider on stock F23c with the 32× profile (`c6_AC=2` unchanged from `V4P-009`).
+
+| Field | HOB (`V4P-010` L2151–L2175) | DXE provider (`V4P-010` L2178–L2202) | Comparison (`L2203`) |
+|---|---|---|---|
+| Policy flags (`6384` / `06C8` / `7F1C`) | `1A` (bit 1 set) | `1A` | `flags_diff=0` |
+| Mailbox branch input (`6386` / `06CA` / `7F1E`) | `01` | `01` | `branch_diff=0` |
+| Pre-`1C` marker (`64C9` / `080D` / `8061`) | `01` | `01` | `marker_diff=0` |
+| Working overrides (`ADD4` / `1074` / `C96C`, slots `0–23`) | All `00000000` (`nonzero_working=0`) | All `00000000` (`nonzero_working=0`) | `working_diffs=0` |
+| Response slots (`5F8C` / `02D0` / `7B24`, slots `0–15` / `16–23`) | `00000024` (36×) / `00000000` | `00000024` (36×) / `00000000` | `response_diffs=0` |
+
+**Interpretation.**
+- **No hidden 31× indexed override:** Zero nonzero working overrides across all 24 slots, together with `branch=01`, `flags=1A` (bit 1 set, bypassing the `AB34=26` lower bound at `19B66`) and `Setup[A6]=0`, confirm the modeled `1D` operand is `36` rather than `31`.
+- **Why `response_raw=00000024` does not prove `1C` succeeded:** In `GenericComponentPeiEntry` (`189C3–189D7`), capability discovery loops over the 16 physical cores (`i = 0–15`) with `edi = ebx + 0x5F7C` and writes `[ebx + 0x5CE0]` (the 1-core factory max turbo ratio `0x24`, 36×) to `[edi + 0x10]`, i.e., `5F8C + 18h × i`, leaving slots `16–23` zero. Because `19A6E` sets `marker=1` before calling `18313` (`1C`), an early exit on mailbox error `0x80000002` at `19AA1` leaves the exact same `00000024` / `00000000` array in `5F8C` as a successful `1C` response returning `0x24`.
+- **Unchanged baseline:** `MSR 0x1AD`/`0x1AE` retained the 32× request (`11` source differences), `MSR 0x1AC=0`, `MSR 0x199` was 26× on BSP and 36× on the 31 other threads, `MSR 0x198` was 31× on all 32 threads, all three BSP windows measured 31× (`busy_ratio_x1000=31000`), and `record_A_19D=08` with `C3_report=0`/`C6_report=0`. Establishing actual `0x150` completion codes requires an active read-opcode mailbox query (`0x01`/`0x10`/`0x1C`).
+
 ### Microcode and ordering
 
 The FIT lists the `406F1` update at physical address `FFD321E0`, revision `0B00002E`, size `7000`. The PEIM clears the revision latch at `18CE0`, executes CPUID and copies the reported revision to context `63E4` at `18D20`. The distinct CpuMpDxe module has conditional update-trigger writes at `5622` and `56C4`. Its `5E58` turbo-table reference reads the low byte. The UEFI logs report `0B00002E` through a passive latch, while the Windows registry reported `0B000038`. Those observations do not isolate revision as the cause of a frequency limit.
