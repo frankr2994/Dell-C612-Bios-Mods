@@ -76,6 +76,13 @@ STATIC VOID ReportClock (PROBE *Probe, CONST UINT8 *Hob)
         Dword (Hob, 0x1C + 0x64B4 - 0x5CD8), Hob[0xDBC]);
   Line ("HOB CPU ratio min=%u max=%u source=%u working=%u",
         Dword (Hob, 0x20), Dword (Hob, 0x24), Dword (Hob, 0x30), Dword (Hob, 0xDD4));
+#if V4_BOARD == 99
+  // F23c PEI and DXE copy record 0xA to/from HOB + 0x222C.
+  Line ("IDLE_HOB record_A_19D=%02x", Hob[0x222C + 0x19D]);
+  Line ("RATIO_HOB raw_6368=%02x raw_6386=%02x raw_63E4=%08x raw_64C4=%08x",
+        Hob[0x1C + 0x6368 - 0x5CD8], Hob[0x1C + 0x6386 - 0x5CD8],
+        Dword (Hob, 0x1C + 0x63E4 - 0x5CD8), Dword (Hob, 0x1C + 0x64C4 - 0x5CD8));
+#endif
   for (Index = 0; Index < RATIO_ROWS; ++Index) {
     UINT32 Displacement = 0x60 + 0x18 * Index;
     CONST UINT8 *Cap = Hob + 0x1C + Displacement;
@@ -99,6 +106,66 @@ STATIC VOID ReportClock (PROBE *Probe, CONST UINT8 *Hob)
 #endif
 
 #if V4_BOARD == 99
+// F23c uses two adjacent 24-entry arrays. A slot is neither an APIC ID
+// nor an active-core count. Only read the indexed dwords, never the mailbox.
+#define SLOT_COUNT 24
+#define SLOT_STRIDE 0x18
+typedef struct {
+  BOOLEAN Valid;
+  UINT8 Flags;
+  UINT8 Branch;
+  UINT8 Marker;
+  UINT32 Response[SLOT_COUNT];
+  UINT32 Working[SLOT_COUNT];
+} SLOT_SNAPSHOT;
+
+STATIC VOID CaptureSlots (SLOT_SNAPSHOT *Out, CONST UINT8 *Data, UINTN Extent, BOOLEAN Dxe)
+{
+  CONST CHAR8 *Name = Dxe ? "PROVIDER" : "HOB";
+  UINTN Policy = Dxe ? 0x7F1C : 0x06C8;
+  UINTN Response = Dxe ? 0x7B24 : 0x02D0;
+  UINTN Working = Dxe ? 0xC96C : 0x1074;
+  UINT32 Index, Nonzero = 0;
+
+  Out->Valid = FALSE;
+  // The last working dword is the highest address used by this decoder.
+  if (Data == NULL || Extent < Working + (SLOT_COUNT - 1) * SLOT_STRIDE + sizeof (UINT32)) {
+    Line ("SLOTS_%a unavailable=short_mapping", Name);
+    return;
+  }
+  Out->Flags = Data[Policy];
+  Out->Branch = Data[Policy + 2];
+  Out->Marker = Data[Dxe ? 0x8061 : 0x080D];
+  for (Index = 0; Index < SLOT_COUNT; ++Index) {
+    Out->Response[Index] = Dword (Data, Response + SLOT_STRIDE * Index);
+    Out->Working[Index] = Dword (Data, Working + SLOT_STRIDE * Index);
+    Nonzero += Out->Working[Index] != 0;
+  }
+  Out->Valid = TRUE;
+  Line ("SLOTS_%a flags=%02x branch=%02x marker=%02x slots=%u nonzero_working=%u",
+        Name, Out->Flags, Out->Branch, Out->Marker, SLOT_COUNT, Nonzero);
+  for (Index = 0; Index < SLOT_COUNT; ++Index) {
+    Line ("SLOT_%a index=%u response_raw=%08x working_raw=%08x working_low=%u",
+          Name, Index, Out->Response[Index], Out->Working[Index], Out->Working[Index] & 0xFF);
+  }
+}
+
+STATIC VOID CompareSlots (CONST SLOT_SNAPSHOT *Hob, CONST SLOT_SNAPSHOT *Dxe)
+{
+  UINT32 Index, Responses = 0, Working = 0;
+
+  if (!Hob->Valid || !Dxe->Valid) {
+    Line ("SLOTS_COMPARE unavailable=missing_copy hob_valid=%u provider_valid=%u", Hob->Valid, Dxe->Valid);
+    return;
+  }
+  for (Index = 0; Index < SLOT_COUNT; ++Index) {
+    Responses += Hob->Response[Index] != Dxe->Response[Index];
+    Working += Hob->Working[Index] != Dxe->Working[Index];
+  }
+  Line ("SLOTS_COMPARE flags_diff=%u branch_diff=%u marker_diff=%u response_diffs=%u working_diffs=%u",
+        Hob->Flags != Dxe->Flags, Hob->Branch != Dxe->Branch, Hob->Marker != Dxe->Marker, Responses, Working);
+}
+
 STATIC UINTN DataExtent (CONST VOID *Address)
 {
   UINTN Size = 0, Key, Stride = 0, Offset, Extent = 0;
@@ -146,6 +213,7 @@ STATIC UINTN DataExtent (CONST VOID *Address)
 // The callback and writer fingerprints are the verified F23c ClockProbe anchors.
 STATIC BOOLEAN ProviderImage (EFI_LOADED_IMAGE_PROTOCOL *Image)
 {
+  STATIC CONST UINT8 RecordA[] = {0x48,0x81,0xC2,0xAC,0xF0,0,0,0x41,0xB8,0xA0,1,0,0,0xEB,0x1C};
   STATIC CONST EFI_GUID File = {0x8835D63E,0x7F59,0x485A,{0x99,0xB8,0x18,0xD6,0xC7,0x0E,0x8F,0xF5}};
   STATIC CONST UINT8 Gear[] = {0xB9,0x94,1,0,0,0xE8,0x32,0x74,0,0,0xA9,0,0,0x0E,0,0x74,8};
   STATIC CONST UINT8 Dispatch[] = {0x8B,2,0x89,0x81,0x60,0xF2,0,0,0x48,0x8B,0x52,0x10,0xE9,0x33,0xB0,0xFF,0xFF};
@@ -158,6 +226,7 @@ STATIC BOOLEAN ProviderImage (EFI_LOADED_IMAGE_PROTOCOL *Image)
     if (DevicePathType (Path) == MEDIA_DEVICE_PATH && DevicePathSubType (Path) == MEDIA_PIWG_FW_FILE_DP &&
         DevicePathNodeLength (Path) == 20 && CompareGuid ((EFI_GUID *)((UINT8 *)Path + 4), &File)) {
       return (BOOLEAN)(CompareMem (Base + 0x22B24, Gear, sizeof (Gear)) == 0 &&
+        CompareMem (Base + 0x216CF, RecordA, sizeof (RecordA)) == 0 &&
         CompareMem (Base + 0x264F4, Dispatch, sizeof (Dispatch)) == 0 &&
         ReadUnaligned64 ((CONST UINT64 *)(Base + 0xD9F8)) == (UINTN)Base + 0xD500 &&
         ReadUnaligned64 ((CONST UINT64 *)(Base + 0xD500)) == (UINTN)Base + 0x11E74);
@@ -166,17 +235,28 @@ STATIC BOOLEAN ProviderImage (EFI_LOADED_IMAGE_PROTOCOL *Image)
   return FALSE;
 }
 
-STATIC VOID Provider (VOID)
+STATIC VOID ReportIdleProvider (CONST UINT8 *Context, UINTN Extent)
+{
+  // Require the complete 0x1A0-byte record. Never call the vendor interface.
+  if (Extent < 0xF0AC + 0x1A0) {
+    Line ("IDLE_PROVIDER unavailable=short_mapping");
+    return;
+  }
+  Line ("IDLE_PROVIDER record_A_19D=%02x", Context[0xF0AC + 0x19D]);
+}
+
+STATIC VOID Provider (SLOT_SNAPSHOT *Slots)
 {
   EFI_GUID Guid = {0xF2BB8606,0x47E2,0x4B26,{0x86,0xF7,0x3E,0xEE,0xD2,0x5A,0x7F,0x47}};
   EFI_HANDLE *Handles;
   EFI_LOADED_IMAGE_PROTOCOL *Image;
   UINT8 *Context;
-  UINTN Count, Index, Base = 0, Matches = 0;
+  UINTN Count, Index, Extent, Base = 0, Matches = 0;
   EFI_STATUS Status;
 
   Status = gBS->LocateProtocol (&Guid, NULL, (VOID **)&Context);
-  if (EFI_ERROR (Status) || DataExtent (Context) < 0x7F2D) {
+  Extent = EFI_ERROR (Status) ? 0 : DataExtent (Context);
+  if (Extent < 0x7F2D) {
     Line ("PROVIDER skipped status=%r or unmapped context", Status);
     return;
   }
@@ -202,6 +282,8 @@ STATIC VOID Provider (VOID)
   Line ("PROVIDER reject=%u base_cap=%u gear_cap=%u marker0=%08x address0=%02x marker1=%08x address1=%02x",
         Context[0x7F1D], Context[0x7F2B], Context[0x7F2C], Dword (Context, 0x6954), Context[0x6958],
         Dword (Context, 0x695C), Context[0x6960]);
+  ReportIdleProvider (Context, Extent);
+  CaptureSlots (Slots, Context, Extent, TRUE);
 }
 #endif
 
@@ -210,9 +292,12 @@ VOID ProbeHandoff (PROBE *Probe)
 #if V4_BOARD == 99
   CONST UINT8 *List = NULL;
   CONST UINT8 *Clock;
+  SLOT_SNAPSHOT Hob, Dxe;
   UINTN Index, Bound;
   EFI_STATUS Status;
 
+  Hob.Valid = FALSE;
+  Dxe.Valid = FALSE;
   for (Index = 0; Index < gST->NumberOfTableEntries; ++Index) {
     if (CompareGuid (&gST->ConfigurationTable[Index].VendorGuid, &gEfiHobListGuid)) {
       List = gST->ConfigurationTable[Index].VendorTable;
@@ -225,8 +310,10 @@ VOID ProbeHandoff (PROBE *Probe)
   if (!EFI_ERROR (Status)) {
     Line ("HOB boot_mode=%08x", Dword (List, 12));
     ReportClock (Probe, Clock);
+    CaptureSlots (&Hob, Clock, 0x2400, FALSE);
   }
-  Provider ();
+  Provider (&Dxe);
+  CompareSlots (&Hob, &Dxe);
 #else
   Line ("HOB F23c decoding skipped for Dell A34");
 #endif
@@ -249,6 +336,19 @@ VOID TestHandoff (PROBE *Probe)
   CopyMem (Record+8, &mClockHob, sizeof (mClockHob));
   Record[0x6C9] = Record[0x6D7] = 1;
   Record[0x23CD] = 8;
+#if V4_BOARD == 99
+  Record[0x23C9] = 1;
+  Record[0x6AC] = 2;
+  Record[0x6CA] = 3;
+  Record[0x728] = 4;
+  Record[0x808] = 5;
+  {
+    STATIC UINT8 MockContext[0xF24C];
+    MockContext[0xF249] = 6;
+    ReportIdleProvider (MockContext, sizeof (MockContext) - 1);
+    ReportIdleProvider (MockContext, sizeof (MockContext));
+  }
+#endif
   Record[0x1C + 0x6244 - 0x5CD8] = 16;
   for (Index = 0; Index < 16; ++Index) {
     UINT32 Disp = 0x60 + Index * 24;
@@ -265,6 +365,26 @@ VOID TestHandoff (PROBE *Probe)
   Status = FindClock (Data, Size, &Found);
   if (!EFI_ERROR (Status)) {
     ReportClock (Probe, Found);
+#if V4_BOARD == 99
+    {
+      STATIC UINT8 Context[0xCB98];
+      SLOT_SNAPSHOT Hob, Dxe;
+      Record[0x6C8] = 0x1A;
+      Record[0x80D] = 1;
+      Context[0x7F1C] = 0x1A;
+      Context[0x7F1E] = 3;
+      Record[0x2D0] = Context[0x7B24] = 36;
+      Record[0x1074 + 15*0x18] = 31;
+      Context[0xC96C + 15*0x18] = 32;
+      Record[0x2D0 + 23*0x18] = 30;
+      WriteUnaligned32 ((UINT32 *)(Context + 0xCB94), 0x1234001F);
+      CaptureSlots (&Hob, Found, 0x2400, FALSE);
+      CaptureSlots (&Dxe, Context, sizeof (Context) - 1, TRUE);
+      CompareSlots (&Hob, &Dxe);
+      CaptureSlots (&Dxe, Context, sizeof (Context), TRUE);
+      CompareSlots (&Hob, &Dxe);
+    }
+#endif
   }
   Line ("FIXTURE HOB truncated_rejected=%u", EFI_ERROR (FindClock (Data, Size - 1, &Found)));
   CopyMem (Record + 0x2400, Record, 0x2408);

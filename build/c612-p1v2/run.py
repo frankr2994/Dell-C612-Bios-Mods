@@ -34,6 +34,8 @@ def variable_store(board, malformed):
     intel = bytearray(0x17CD if board == "ud4p" else 0x165E)
     if board == "ud4p":
         setup[0x54] = 2
+        setup[0xFB], setup[0xAB], setup[0xAC], setup[0xAE] = 1, 0, 2, 1
+        intel[0x6C:0x6F] = bytes((3, 0, 1))
         struct.pack_into("<HHH", setup, 0x55, 36, 36, 35)
         struct.pack_into("<I", setup, 0x42, 12500)
         intel[0x1301] = 1
@@ -61,6 +63,24 @@ def variable_store(board, malformed):
         store.extend(payload)
         store.extend(b"\xff" * (-len(store) % 4))
     return (store.ljust(0x41000, b"\xff") + ftw).ljust(0x84000, b"\xff")
+
+
+def check_slots(log):
+    """The fixture contains indexed data unrelated to the active-count rows."""
+    assert "SLOTS_HOB flags=1A branch=03 marker=01 slots=24 nonzero_working=1" in log
+    assert "SLOTS_PROVIDER unavailable=short_mapping" in log
+    assert "SLOTS_COMPARE unavailable=missing_copy hob_valid=1 provider_valid=0" in log
+    assert "SLOTS_PROVIDER flags=1A branch=03 marker=00 slots=24 nonzero_working=2" in log
+    assert "SLOTS_COMPARE flags_diff=0 branch_diff=0 marker_diff=1 response_diffs=1 working_diffs=2" in log
+    for source in ("HOB", "PROVIDER"):
+        rows = [line for line in log.splitlines() if line.startswith(f"SLOT_{source} ")]
+        assert len(rows) == 24
+        for i, line in enumerate(rows):
+            response = 36 if i == 0 else 30 if i == 23 and source == "HOB" else 0
+            values = {15: 31} if source == "HOB" else {15: 32, 23: 0x1234001F}
+            working = values.get(i, 0)
+            assert line == (f"SLOT_{source} index={i} response_raw={response:08X} "
+                            f"working_raw={working:08X} working_low={working & 255}"), line
 
 
 def boot(board, mode):
@@ -125,6 +145,10 @@ def boot(board, mode):
         report = fs.readbytes("V4P-001.TXT")
     (out / "V4P-001.TXT").write_bytes(report)
     log = report.decode("ascii")
+    version = "1.2" if board == "ud4p" else "1"
+    assert log.startswith(f"V4TURBOPROBE version={version} board={board} fixture={int(fixture)} file=V4P-001.TXT")
+    if not fixture or board != "ud4p":
+        assert "SLOTS_" not in log and "SLOT_" not in log
     assert b"ASSERT" not in (out / "debug.txt").read_bytes()
     assert log.rstrip().endswith(marker)
     assert "virtual=1 tcg=1" in log and "GATE native=0" in log
@@ -154,6 +178,11 @@ def boot(board, mode):
         assert "busy_ratio_x1000=20000" in log
         assert "aperf_over_fixed_Hz=99999860" in log
         if board == "ud4p":
+            check_slots(log)
+            assert "IDLE_HOB record_A_19D=01" in log
+            assert "RATIO_HOB raw_6368=02 raw_6386=03 raw_63E4=00000004 raw_64C4=00000005" in log
+            assert "IDLE_PROVIDER unavailable=short_mapping" in log
+            assert log.count("IDLE_PROVIDER record_A_19D=06") == 1
             assert "ICC usage=0 mask=00000002 status=00000000" in log
             assert "ICC clock=0 range_status=0000001D" in log
             assert "ICC clock=1 current Hz=100000000 divider=0 ratio=5:5" in log
@@ -161,9 +190,12 @@ def boot(board, mode):
             assert "ICC clock=1 default Hz=100000000 divider=0 ratio=5:5" in log
     if mode != "fixture":
         assert "POLICY skipped" in log and "RATIO count=" not in log
+        assert "IDLE_SETUP" not in log
         if mode == "bad-size":
             assert re.search(r"VAR IntelSetup .* valid=0", log)
     elif board == "ud4p":
+        assert "IDLE_SETUP xmp_FB=1 c3_AB=0 c6_AC=2 eist_AE=1" in log
+        assert "CSTATE package_limit=3 C3_report=0 C6_report=1" in log
         assert "Setup[0059]=0023" in log and "divider=1 " in log
         assert "HostClk=10000 GearRatio=12500" in log
         assert "ICC saved_divider=1" in log

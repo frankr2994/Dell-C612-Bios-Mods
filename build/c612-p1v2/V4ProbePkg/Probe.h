@@ -17,13 +17,14 @@
 #define SETUP_BYTES 0x4EC
 #define INTEL_BYTES 0x17CD
 #elif V4_BOARD == 5810 || V4_BOARD == 7810
+#define BOARD_VENDOR "Dell Inc."
 #if V4_BOARD == 5810
-#include <t5810/BoardIdentity.h>
+#define BUILD_NAME "t5810"
+#define BOARD_PRODUCT "Dell Precision Tower 5810"
 #else
-#include <t7810/BoardIdentity.h>
+#define BUILD_NAME "t7810"
+#define BOARD_PRODUCT "Dell Precision Tower 7810"
 #endif
-#define BUILD_NAME C612_BOARD_NAME
-#define BOARD_PRODUCT C612_BOARD_PRODUCT
 #define BIOS_VERSION "A34"
 #define SETUP_BYTES 0x3F1
 #define INTEL_BYTES 0x165E

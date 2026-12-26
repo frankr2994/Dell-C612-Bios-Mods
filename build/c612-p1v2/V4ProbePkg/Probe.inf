@@ -19,7 +19,6 @@
 
 [Packages]
  MdePkg/MdePkg.dec
- ConfigLib/ConfigLib.dec
 
 [LibraryClasses]
  UefiApplicationEntryPoint

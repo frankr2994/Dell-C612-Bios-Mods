@@ -1,5 +1,7 @@
 # Xeon E5 v4 turbo unlock and 125 MHz+ CPU strap evidence
 
+> This document preserves the initial research and predictions. The [master research journal](broadwell-v4-tbu-research-journal.md) records the later physical captures, including the selector measurements described below as outstanding.
+
 The workspace contains **no verified all-core turbo unlock on a locked Xeon E5 v4 and no verified 125 MHz or higher strap**. The strongest clock evidence is from a Gigabyte GA-X99-UD4P on stock F23c with an E5-2697A v4. It accepted 125.04 MHz with a 5:4 divider in three staging trials and returned to 100 MHz with 5:5 in all three. Dell T5810 and T7810 A34 contain a DMI/PEG divider question with the same option codes. The Dell consumers and physical behavior still need to be traced. [Test summary](../../Xeon-E5-26xx-v4-BCLK.log) · [T5810 IFR index](../../build/phase0-A34-v01/IFR-questions.csv) · [T7810 IFR index](../../build/t7810-phase0/IFR-questions.csv)
 
 **Turbo feasibility.** Stock Gigabyte F23c already contains the Broadwell override sequence. The RC9 selector mismatch is a possible flaw in that experiment. It provides no evidence that a locked v4 accepts higher ratios. The open question is where the CPU or firmware enforces the maximum for each active-core count. [Broadwell selector, firmware traces and test criteria](#broadwell-ep-override-experiment)

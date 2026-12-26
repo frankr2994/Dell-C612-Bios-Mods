@@ -199,7 +199,7 @@ STATIC VOID Identify (PROBE *Probe)
       Product = SmbiosString (Record, Bytes[5]);
       Line ("SMBIOS vendor=%a system=%a", SmbiosString (Record, Bytes[4]), Product);
 #if V4_BOARD != 99
-      Probe->ModelMatch = (BOOLEAN)(AsciiStrCmp (SmbiosString (Record, Bytes[4]), C612_BOARD_VENDOR) == 0 &&
+      Probe->ModelMatch = (BOOLEAN)(AsciiStrCmp (SmbiosString (Record, Bytes[4]), BOARD_VENDOR) == 0 &&
                                      AsciiStrCmp (Product, BOARD_PRODUCT) == 0);
 #endif
     } else if (Record->Type == 2 && Record->Length >= 7) {
@@ -229,14 +229,22 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
   EFI_STATUS Status;
   UINTN Index;
 
+#if V4_BOARD == 99
+  Print (L"V4TurboProbe v1.2  UD4P  |  read-only ratio slots and idle policy\r\n");
+#else
   Print (L"V4TurboProbe v1  %a  |  read-only UEFI capture\r\n", BUILD_NAME);
+#endif
   Status = OpenUsbLog (Image);
   if (EFI_ERROR (Status)) {
     Print (L"Cannot create log on launch volume (%r). Requires writable removable USB FAT32.\r\n", Status);
     return Status;
   }
   Print (L"Recording %s ...\r\n", mName);
+#if V4_BOARD == 99
+  Line ("V4TURBOPROBE version=1.2 board=%a fixture=%u file=%s", BUILD_NAME, V4_TEST, mName);
+#else
   Line ("V4TURBOPROBE version=1 board=%a fixture=%u file=%s", BUILD_NAME, V4_TEST, mName);
+#endif
   Line ("UEFI revision=%08x firmware=%08x", SystemTable->Hdr.Revision, SystemTable->FirmwareRevision);
   if (!EFI_ERROR (gRT->GetTime (&Time, NULL))) {
     Line ("RTC %04u-%02u-%02uT%02u:%02u:%02u", Time.Year, Time.Month, Time.Day, Time.Hour, Time.Minute, Time.Second);

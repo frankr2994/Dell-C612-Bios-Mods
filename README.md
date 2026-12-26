@@ -2,8 +2,11 @@
 
 Experimental branch cut from `research/haswell-broadwell-cpu` for investigating **Intel Xeon E5 v4 (Broadwell-EP, `0x406F1`)** turbo ratio overrides (`MSR 0x1AC[63]` / `0x1AD..0x1AF`), rev-0 microcode behavior, and BCLK/strap alternatives.
 
-- **Start here:** [`docs/firmware/broadwell-v4-tbu-experiment-plan.md`](docs/firmware/broadwell-v4-tbu-experiment-plan.md)
-- **UD4P F23c empirical findings (Steps 1–3):** [`docs/firmware/broadwell-v4-tbu-ud4p-findings.md`](docs/firmware/broadwell-v4-tbu-ud4p-findings.md) — `V4TurboProbe`, `V4TurboTest` 1.1–1.4 (`MSR 0x1AC[63]` 1 s traces & BSP SMI counter), and Windows sustained-load results for 30×, 31×, and 32× profiles.
+- **[Master research journal](docs/firmware/broadwell-v4-tbu-research-journal.md)** — chronological record of the UD4P tests, the original 35× discovery, rejected hypotheses, results and [next test](docs/firmware/broadwell-v4-tbu-research-journal.md#next-test).
+- **[Experiment plan](docs/firmware/broadwell-v4-tbu-experiment-plan.md)** — research goals, test matrix and proposed follow-up work.
+- **UD4P F23c [empirical findings](docs/firmware/broadwell-v4-tbu-ud4p-findings.md)** — UEFI measurements for 30×, 31× and 32×, plus Windows workloads with the 32× profile selected.
+- **[F23c ratio writers and idle-state policy](docs/firmware/ud4p-f23c-ratio-and-idle-trace.md)** — PEI, DXE and SMM code paths, Windows frequency counters and the registered DIMM count measured by V4TurboProbe 1.1.
+- **[V4TurboProbe 1.2 for UD4P](build/c612-p1v2/README.md)** — read-only USB boot application that compares the indexed ratio fields in the F23c handoff and DXE provider.
 - **UD4P selector experiment** — [V4TurboTest 1.4 instructions and source](build/c612-p1v5/README.md) for the E5-2697A v4 on F23c with the measured 30×, 31× and 32× profiles. Inspection is the default. The optional active mode samples the selector and SMI counter for one second and checks restoration.
 - **Deep research article (30 pp.):** [`docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx`](docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx) — Broadwell-EP (`06_4F`) turbo and frequency workarounds across 6 control planes (UEFI/NVRAM, pre-`BIOS_RESET_CPL` PEI/B2P & DXE, Wellsburg ME ICC / clockgen BCLK, VRM IMON / PECI, `406F0` ES / OEM silicon, and JTAG/fault-injection surfaces).
 

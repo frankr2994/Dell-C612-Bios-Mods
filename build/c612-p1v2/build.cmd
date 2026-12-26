@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0..\..\toolchain\edk2"
-set "PACKAGES_PATH=%~dp0.;%~dp0..\c612-p2v1"
+set "PACKAGES_PATH=%~dp0."
 set "NASM_PREFIX=%LOCALAPPDATA%\bin\NASM\"
 set "PYTHON_COMMAND=python"
 set "IASL_PREFIX=%CD%\..\"

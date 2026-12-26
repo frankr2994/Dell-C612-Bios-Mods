@@ -1,9 +1,9 @@
 # Broadwell-EP v4 (`0x406F1`) — UD4P F23c Empirical Findings
 
 Testbed: **Gigabyte GA-X99-UD4P (F23c)**, **Intel Xeon E5-2697A v4** (`CPUID 0x406F1`, 16C/32T, 2.60 GHz base), BCLK 100 MHz.
-Date: **2026-12-25** (branch `experiment/broadwell-v4-tbu`).
+Capture dates span **December 24–26, 2026** on branch `experiment/broadwell-v4-tbu`. The [master research journal](broadwell-v4-tbu-research-journal.md) includes the original `V4P-000` capture, the rejected 128 ms hypothesis and the rationale for each test.
 
-Raw capture files (`V4P-005..007.TXT`, `V4T-000..006.TXT`, and `build/c612-p1v5/runs/windows-*/*.csv`) are kept untracked per [`.gitignore`](../../.gitignore). Tooling lives in [`build/c612-p1v5/`](../../build/c612-p1v5/README.md).
+Raw capture files (`V4P-000.TXT`, `V4P-005..009.TXT`, `V4T-000..006.TXT`, and `build/c612-p1v5/runs/windows-*/*.csv`) are kept untracked per [`.gitignore`](../../.gitignore). See the [read-only probe](../../build/c612-p1v2/README.md) and [active selector test](../../build/c612-p1v5/README.md).
 
 ## 1. Baseline Hardware & Firmware State (`V4TurboProbe`: `V4P-005`..`V4P-007`)
 
@@ -11,11 +11,11 @@ Across all three BIOS active-core-count profiles (`31×` factory, `30×` downwar
 
 | Register / Field | Observed Value | Notes |
 |---|---|---|
-| `MSR 0x08B` (`IA32_BIOS_SIGN_ID`) | `0x0B00002E00000000` (UEFI) / `0x0B000038` (Windows) | Stock F23c microcode in UEFI; Windows late-loads `0x0B000038`. |
+| Reported microcode | `0x0B00002E00000000` (UEFI latch) / `0x0B000038` (Windows registry) | The passive UEFI latch matches the F23c FIT entry. The captures do not identify the loader or exact update time. |
 | `MSR 0x0CE` (`MSR_PLATFORM_INFO`) | `0x20080C3BF2811A00` | Base ratio `0x1A` (26×), bit 28 (`PROGRAMMABLE_RATIO_LIMITS_FOR_TURBO_MODE`) = `1`. |
-| `MSR 0x194` (`MSR_FLEX_RATIO`) | `0x0000000000000000` | Unlocked (`bit 20 == 0`). |
+| `MSR 0x194` (`MSR_FLEX_RATIO`) | `0x0000000000000000` | OC lock bit 20 clear, zero advertised OC bins. This does not establish upward ratio permission. |
 | `MSR 0x150` (`OC_MAILBOX`) | `0x000002000000021C` | Snapshot unchanged across profiles. |
-| `MSR 0x1AC` (`TURBO_RATIO_LIMIT3`) | `0x0000000000000000` | Stock F23c leaves `0x1AC[63] == 0`. |
+| `MSR 0x1AC` (`TURBO_RATIO_LIMIT3`) | `0x0000000000000000` | Clear when the probe sampled it. Earlier firmware writes are possible. |
 | `MSR 0x1AF` (`TURBO_RATIO_LIMIT2`) | `0x1F1F1F1F1F1F1F1F` | Untouched (31× across all 8 bytes) on all profiles. |
 
 BIOS Setup active-core-count settings (`Setup[0x0055..0x0073]`) map directly into `MSR 0x1AD` (1–8 cores) and `MSR 0x1AE` (9–16 cores):
@@ -63,12 +63,14 @@ To verify whether the `32×` BIOS profile (6–16 cores requested at 32×) ever 
 | `windows-20261225-204555/cores-6-run-1.csv` | 32× | 6 | 3100.0 / **3100.0** / 3100.0 | 100% | 0 | 0% |
 | `windows-20261225-204555/cores-16-run-1.csv` | 32× | 16 | 3098.2 / **3099.9** / 3100.1 | 100% | 0 | 0% |
 
-- Under 16-core, 6-core, and 5-core loads, the CPU held a flat **3100 MHz (31.0×)** with `LimitPct = 100%` and `LimitFlags = 0` (no power/thermal throttling).
-- Because `C3Pct` remained `0%` on all logical processors during the 5-core run, idle cores stayed in C0/C1 (keeping the package in the 16-core active bin rather than dropping to the 5-core `32×` bin). Crucially, the `32×` request written to `MSR 0x1AD`/`0x1AE` for 6–16 cores had no upward effect in Windows either.
+- The three detailed runs reported 100% worker busy time, `LimitPct = 100%` and zero Windows limit flags. The OS Actual Frequency counter averaged 3,101.06 MHz with 16 workers. The 32× label identifies the preceding BIOS configuration. The Windows script did not read the live MSRs.
+- All 32 logical processors reported a single ACPI idle state in Windows event 55. Zero measured C3 time and background work leave the exact active-core count uncertain in the five-worker trial. See the [F23c idle-state trace and control](ud4p-f23c-ratio-and-idle-trace.md#v4p-009).
 
 ## 4. Conclusions & Next Step
 
 - **Steps 1–3 on stock F23c (`0x0B00002E` / `0x0B000038`) are complete:**
-  - Downward active-core ratio overrides (`31× → 30×`) work directly via `MSR 0x1AD`/`0x1AE` without needing `MSR 0x1AC[63]`.
-  - Above-factory requests (`31× → 32×` for 6–16 cores) are accepted into `MSR 0x1AD`/`0x1AE` by BIOS, and `MSR 0x1AC[63] = 1` is accepted without `#GP`, **but** the PCU still enforces the factory 31× ceiling and `MSR 0x1AC[63]` self-clears within ~1–90 ms without a coinciding BSP SMI.
-- **Next step (Step 4):** Test whether stripping early `0x406F1` microcode (rev-0 boot on `M_BIOS` with stock F23c preserved on `B_BIOS`) changes `MSR 0x1AC[63]` persistence, `0x1AD..0x1AF` enforcement, or `MSR 0x150` OC Mailbox behavior, or whether the ceiling is hard-enforced by PCU ROM/fuses regardless of microcode revision.
+  - The 30× BIOS setting took effect before the app wrote the selector and persisted after the bit cleared. Earlier activation by firmware remains possible.
+  - BIOS stored the 32× request in `0x1AD` and `0x1AE`. The selector accepted a write without `#GP`. The observed ceiling remained 31×. Its enforcement mechanism and the identity of the component clearing the selector remain unresolved.
+- **Stock control before Step 4** — [V4P-008 and V4P-009](ud4p-f23c-ratio-and-idle-trace.md#v4p-009) show the saved C6/C7 choice changing from Auto to Enabled. Both memory counts remained 8, C6 reporting stayed off and Windows still saw one idle state per processor. All three BSP samples stayed at 31× in each capture.
+- **Mailbox review** — The [stock code](ud4p-f23c-ratio-and-idle-trace.md#oc-mailbox-after-the-selector) selects the one-core value for command `11`. With zero indexed overrides the modeled `1D` value also stays at 36× across profiles. Neither command's completion is established.
+- **Next test** — [Check the retained indexed overrides](broadwell-v4-tbu-research-journal.md#next-test) with an extended read-only probe. The revision-zero experiment remains a separate, unperformed proposal in [Step 4](broadwell-v4-tbu-experiment-plan.md#ordered-test-matrix).

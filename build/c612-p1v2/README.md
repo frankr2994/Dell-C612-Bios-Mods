@@ -1,6 +1,22 @@
-# V4TurboProbe v1
+# V4TurboProbe 1.2 for UD4P and 1.0 for Dell
 
-Standalone X64 UEFI application for turbo ratio and BCLK strap research. It captures a snapshot on each boot. The primary target is the GA-X99-UD4P on F23c with the E5-2697A v4. The Dell builds use the T5810 and T7810 A34 layouts. This is an offline build. Physical execution requires the project's separate bench approval and recovery prerequisites. [Current handoff](../../handoff.md) · [Research and predicted fields](../../docs/firmware/xeon-v4-turbo-and-cpu-strap-evidence.md#first-reverse-engineering-target-on-stock-f23c)
+Copy [BOOTX64.EFI](bin/ud4p/EFI/BOOT/BOOTX64.EFI) to `\EFI\BOOT\BOOTX64.EFI` on the removable FAT32 drive. Boot it with the existing 32× profile. The read-only app runs automatically without a TEST prompt. It writes a V4P file. The separate V4TurboTest selector app writes V4T files.
+
+### Indexed ratios in 1.2
+
+The [F23c mailbox trace](../../docs/firmware/ud4p-f23c-ratio-and-idle-trace.md#oc-mailbox-after-the-selector) maps these fields. Version 1.2 reads retained data without issuing a mailbox command.
+
+- `SLOTS_HOB` and `SLOTS_PROVIDER` report policy flags, mailbox branch input, the marker set before command 1C, and the number of nonzero working dwords. The marker alone cannot establish command success.
+- `SLOT_HOB` and `SLOT_PROVIDER` list indexes 0–23 for each available copy. Each row preserves the response and working dwords in hex and shows the low working byte in decimal. Firmware indexes do not identify specific cores or active-core counts. Check the full dword before interpreting a low byte as a ratio.
+- `SLOTS_COMPARE` counts unequal response and working dwords and flags differences in the three policy bytes. If a copy is missing or too short, the comparison reports which copies were valid. The snapshots can differ in time.
+
+### Existing idle and ratio fields
+
+- `IDLE_SETUP` shows raw XMP, C3, C6/C7 and EIST menu values. For C3 and C6/C7, 0 means Auto, 1 Disabled and 2 Enabled. Compare with `CSTATE` for IntelSetup report bytes.
+- `IDLE_HOB` and `IDLE_PROVIDER` show the respective copies of byte 0x19D of record A. A nonzero byte at the time of the policy check can force both report choices off. A missing or unreadable provider is unknown. Values at probe time may differ from values at policy execution.
+- `RATIO_HOB` reports the PEI-equivalent context offsets 6368, 6386, 63E4 and 64C4 from the retained handoff. These are snapshots, not a trace of execution.
+
+The primary target is the GA-X99-UD4P on F23c with the E5-2697A v4. The Dell builds use the T5810 and T7810 A34 layouts. See the [research journal](../../docs/firmware/broadwell-v4-tbu-research-journal.md) for physical results and the next test.
 
 ## Outputs
 
@@ -27,7 +43,7 @@ The only output operation on the host medium is the numbered log. No MSR writes,
 
 ## Offline reproduction
 
-All 10 Q35/OVMF boots passed with zero ASSERTs. The suite sampled 56 logical CPUs across those boots, with 48 MSR entries per CPU. The production UD4P case included a 16-core, 32-thread guest. T7810 used two virtual packages. The fixture retained distinct 34× source and 35× working values in row 3, and 125.04 MHz Boot versus 100 MHz Current in ICC. It also checked timer rollover, rejection of a stalled timer, a 20× counter ratio, and malformed, duplicate and truncated HOB rejection. These are virtual test results.
+All four UD4P 1.2 Q35/OVMF boots passed with zero ASSERTs, including the 16-core, 32-thread guest. Synthetic cases checked all 24 indexes in both copies, different marker bytes and slot values, a nonzero high word, exact-length and one-byte-short provider mappings, malformed HOBs and an invalid IntelSetup size. The new fields await a physical UD4P capture.
 
 From the repository root in PowerShell with the project EDK2, NASM, Visual Studio, Python toolchain and QEMU/OVMF installed:
 
