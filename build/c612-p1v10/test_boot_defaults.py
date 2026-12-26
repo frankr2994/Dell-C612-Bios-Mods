@@ -1,6 +1,8 @@
 """Offline checks with synthetic stores and isolated IFR records. No firmware needed."""
 
+from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import boot_defaults as boot
 
@@ -34,6 +36,39 @@ def setup_pe():
 
 
 class BootDefaultsTest(unittest.TestCase):
+    def test_stale_external_defaults_rejected_even_when_primary_passes(self):
+        image = base_image()
+        boot.apply_defaults(image)
+        raw = bytearray(4) + image[0x200060:0x201F0B] + bytearray(32)
+        with patch.object(boot, "external_record", return_value=raw):
+            boot.check_image(image)
+            for offset, stale in ((0x4AB, 2), (0xB9B, 0xFF), (0x26, 0xFF)):
+                saved = raw[offset]
+                raw[offset] = stale
+                with self.assertRaisesRegex(ValueError, "External StdDefaults"):
+                    boot.check_image(image)
+                raw[offset] = saved
+
+    def test_external_record_rejects_bad_header(self):
+        with self.assertRaisesRegex(ValueError, "GUID"):
+            boot.external_record(base_image())
+
+    def test_local_r2_when_available(self):
+        runs = Path(__file__).parent / "runs"
+        candidate = runs / "X99UD4P-F23f-FullLab-U2r2.bin"
+        if not candidate.is_file():
+            self.skipTest("No private U2r2 output in this checkout")
+        image = bytearray(candidate.read_bytes())
+        boot.check_image(image)
+        old = runs / "X99UD4P-F23f-FullLab-U2.bin"
+        if old.is_file():
+            previous = old.read_bytes()
+            with self.assertRaisesRegex(ValueError, "External StdDefaults"):
+                boot.check_image(previous)
+        image[0x742FF0 + 16] ^= 1
+        with self.assertRaisesRegex(ValueError, "FFS header"):
+            boot.check_image(image)
+
     def test_exact_prefix_changes_and_profile(self):
         base = base_image()
         full = base.copy()

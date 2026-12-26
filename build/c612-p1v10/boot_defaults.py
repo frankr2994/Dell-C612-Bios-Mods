@@ -6,9 +6,11 @@ in the decompressed Setup and Platform modules after repacking.
 """
 
 import argparse
+import lzma
 from pathlib import Path
 import struct
 import sys
+from uuid import UUID
 
 SETUP = 0x200088
 INTEL_SETUP = 0x2006BE
@@ -19,6 +21,12 @@ UEFI_ONLY = 0x01
 LEGACY_ONLY = 0x02
 X4X4 = 0x00
 AUTO = 0xFF
+PRIMARY = 0x200060
+DEFAULTS_SIZE = 0x1EAB
+EXTERNAL = 0x742FF0
+EXTERNAL_END = 0x7433E8
+EXTERNAL_GUID = UUID("9221315B-30BB-46B5-813E-1B1BF4712BD3")
+LZMA_GUID = UUID("EE4E5898-3914-4259-9D6E-DC7BD79403CF")
 # PE file offsets of the two OneOf opcodes for each Setup byte.
 STORAGE_QUESTIONS = ((0x1B840, 0x01DE), (0x1CCFF, 0x0254))
 OTHER_PCI_QUESTIONS = ((0x1B89C, 0x01E0), (0x1CD2D, 0x0255))
@@ -80,6 +88,39 @@ def verify_prefix(base, full):
         raise ValueError("Unexpected change outside the two StdDefaults fields before DXE")
 
 
+def external_record(image):
+    """Decode the second StdDefaults inside the F23f NVRAM external defaults FFS."""
+    slot = image[EXTERNAL:EXTERNAL_END]
+    require_bytes(slot, 0, EXTERNAL_GUID.bytes_le, "external defaults GUID")
+    require_bytes(slot, 17, b"\xaa\x02\0", "FREEFORM header")
+    size = int.from_bytes(slot[20:23], "little")
+    if ((size + 7) & ~7) != len(slot) or slot[size:] != b"\xff" * (len(slot) - size):
+        raise ValueError("External defaults slot boundary changed")
+    if slot[23] != 0xF8 or (sum(slot[:17]) + sum(slot[18:23])) & 0xFF:
+        raise ValueError("Invalid external defaults FFS header")
+    header = (size - 24).to_bytes(3, "little") + b"\x02" + LZMA_GUID.bytes_le + struct.pack("<HH", 24, 1)
+    require_bytes(slot, 24, header, "LZMA section")
+    require_bytes(slot, 53, struct.pack("<Q", 0x1ECF), "external defaults length")
+    decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE, memlimit=32 << 20)
+    data = decoder.decompress(slot[48:size], max_length=0x1ED0)
+    if len(data) != 0x1ECF or not decoder.eof or decoder.unused_data:
+        raise ValueError("Incomplete or oversized external defaults")
+    require_bytes(data, 0, bytes.fromhex("cf1e0019"), "raw section")
+    return data
+
+
+def verify_mirror(image):
+    data = external_record(image)
+    if data[4:4 + DEFAULTS_SIZE] != image[PRIMARY:PRIMARY + DEFAULTS_SIZE]:
+        raise ValueError("External StdDefaults differ from the primary record")
+    return data
+
+
+def check_image(image):
+    check_profile(*read_defaults(image))
+    verify_mirror(image)
+
+
 def check_setup_ifr(pe, storage_default):
     # Check the full OneOf, its explicit standard UINT8 Default and option list.
     # Both questions share the same VarStore byte. Option encodings differ
@@ -114,10 +155,10 @@ def main():
         if path.is_dir():
             setup = (path / "Setup.bin").read_bytes()
             intel = (path / "IntelSetup.bin").read_bytes()
+            check_profile(setup, intel)
         else:
-            setup, intel = read_defaults(path.read_bytes())
-        check_profile(setup, intel)
-    except (OSError, ValueError) as exc:
+            check_image(path.read_bytes())
+    except (OSError, ValueError, lzma.LZMAError) as exc:
         sys.exit(str(exc))
     print("Storage and other PCI = UEFI Only, PCIE_3 = x4x4")
 

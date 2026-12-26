@@ -7,7 +7,7 @@ Inputs:
 
 Outputs (in gitignored build/c612-p1v10/runs/):
   1. X99UD4P-F23f-PeiProbe.bin  - Control image: F23f + V4PeiProbe XIP PEIM ONLY (stock uCode 0x0B000041 in FIT/PEI)
-  2. X99UD4P-F23f-FullLab-U2.bin - FullLab for the dual U.2 carrier:
+  2. X99UD4P-F23f-FullLab-U2r2.bin - FullLab for the dual U.2 carrier:
        Pillar 1: 0x406F1 rev 0x0B000041 removed from FIT/PEI (compacted, C_V=1) -> moved to DXE RAW FFS (5A4F6F10)
        Pillar 2: V4PeiProbe XIP PEIM spliced in FV_BB APRIORI #12 (rebased to 0xFFD43EE4)
        Pillar 3: PlatformCpuPolicy RDIMM check patched to preserve explicit Enabled while keeping Auto stock-safe
@@ -192,11 +192,12 @@ def lzma_decompress(blob: bytes, tag: str) -> bytes:
     return data
 
 
-def lzma_compress(blob: bytes, tag: str) -> bytes:
+def lzma_compress(blob: bytes, tag: str, *, dictionary_bits=None) -> bytes:
     tmp_in = OUT_DIR / f"_tmp_{tag}.raw"
     tmp_out = OUT_DIR / f"_tmp_{tag}.lzma"
     tmp_in.write_bytes(blob)
-    r = subprocess.run([str(LZMA), "-e", "-o", str(tmp_out), str(tmp_in)], capture_output=True, text=True)
+    options = [] if dictionary_bits is None else ["d", str(dictionary_bits)]
+    r = subprocess.run([str(LZMA), "-e", *options, "-o", str(tmp_out), str(tmp_in)], capture_output=True, text=True)
     assert r.returncode == 0, f"LZMA compress failed for {tag}: {r.stderr}"
     comp = tmp_out.read_bytes()
     tmp_in.unlink(missing_ok=True)
@@ -204,6 +205,27 @@ def lzma_compress(blob: bytes, tag: str) -> bytes:
     # Round-trip assert
     assert lzma_decompress(comp, tag + "_rt") == blob, f"LZMA round-trip mismatch for {tag}"
     return comp
+
+
+def sync_external_defaults(full: bytearray, base: bytes):
+    """Keep the second defaults file in its original 8-byte-aligned slot."""
+    start, end = boot_defaults.EXTERNAL, boot_defaults.EXTERNAL_END
+    if full[start:end] != base[start:end]:
+        raise ValueError("External defaults were already modified")
+    original = boot_defaults.verify_mirror(base)
+    raw = bytearray(original)
+    raw[0x4AB] = 0x01  # Setup[0x47F] in the nested raw section
+    raw[0xB9B] = 0x00  # IntelSetup[0x539]
+    # EDK II's default dictionary overflows this slot by one byte.
+    compressed = lzma_compress(bytes(raw), "external_defaults", dictionary_bits=12)
+    section = make_section(2, LZMA_SEC_GUID.bytes_le + struct.pack("<HH", 24, 1) + compressed)
+    size = 24 + len(section)
+    if ((size + 7) & ~7) != end - start:
+        raise ValueError("Recompressed defaults do not fit the original aligned slot")
+    header = make_ffs_header(boot_defaults.EXTERNAL_GUID, 2, 0, size)
+    full[start:end] = (header + section).ljust(end - start, b"\xff")
+    if boot_defaults.verify_mirror(full) != raw:
+        raise ValueError("Unexpected external defaults payload after repacking")
 
 
 def unpack_dxe_lzma_ffs(img: bytes, ffs_off: int, exp_guid: UUID, tag: str):
@@ -583,7 +605,7 @@ def main():
     verify_with_uefiextract(ctrl_path, base_stderr, expect_full=False)
 
     # =========================================================================
-    # IMAGE 2: X99UD4P-F23f-FullLab-U2.bin (dual U.2 defaults)
+    # IMAGE 2: X99UD4P-F23f-FullLab-U2r2.bin (dual U.2 defaults)
     # =========================================================================
     full = bytearray(base)
 
@@ -635,6 +657,7 @@ def main():
 
     # Keep the cold-start defaults consistent with Setup and Platform IFR.
     boot_defaults.apply_defaults(full)
+    sync_external_defaults(full, base)
     full_bytes = bytes(full)
 
     boot_defaults.verify_prefix(base, full_bytes)
@@ -646,9 +669,11 @@ def main():
     u_off, u_len = placed["Ud4pUcode406F1 (0x0B000041 RAW)"]
     assert len(raw_hits) == 1 and u_off < raw_hits[0][0] < u_off + u_len, f"Bad 0x406F1 scan: {raw_hits}"
 
-    full_path = OUT_DIR / "X99UD4P-F23f-FullLab-U2.bin"
+    full_path = OUT_DIR / "X99UD4P-F23f-FullLab-U2r2.bin"
     full_path.write_bytes(full_bytes)
-    boot_defaults.verify_prefix(base, full_path.read_bytes())
+    actual = full_path.read_bytes()
+    boot_defaults.verify_prefix(base, actual)
+    boot_defaults.check_image(actual)
     verify_with_uefiextract(full_path, base_stderr, expect_full=True)
 
     lines = [
@@ -663,9 +688,10 @@ def main():
     for label, (off, sz) in placed.items():
         lines.append(f"  - {label:42s} @ 0x{off:06X} ({sz} bytes)")
     lines.append(f"DXE free space remaining: {(DXE_FV_END - ((cursor + 7) & ~7)) / 1024:.1f} KiB")
-    lines.append("FullLab-U2 Setup[0x047F] @ 0x200507 and Q01DE/Q0254: 0x02 -> 0x01 (UEFI Only)")
-    lines.append("FullLab-U2 Setup[0x0481] and Q01E0/Q0255: 0x01 (Other PCI UEFI Only, unchanged)")
-    lines.append("FullLab-U2 IntelSetup[0x0539] @ 0x200BF7 and Q0219: 0xFF -> 0x00 (PCIE_3 x4x4)")
+    lines.append("FullLab-U2r2 Setup[0x047F] @ 0x200507 and Q01DE/Q0254: 0x02 -> 0x01 (UEFI Only)")
+    lines.append("FullLab-U2r2 Setup[0x0481] and Q01E0/Q0255: 0x01 (Other PCI UEFI Only, unchanged)")
+    lines.append("FullLab-U2r2 IntelSetup[0x0539] @ 0x200BF7 and Q0219: 0xFF -> 0x00 (PCIE_3 x4x4)")
+    lines.append("External StdDefaults @ 0x742FF0 matches all 0x1EAB primary bytes, next FFS @ 0x7433E8 unchanged")
     lines.append("Verified pre-DXE region (except 0x200507 and 0x200BF7) and Startup AP/VTF unchanged")
     lines.append(f"UEFIExtract NE A76: 0 new warnings on both Control and FullLab images; 0x406F1 isolated strictly in 5A4F6F10")
     summary = "\n".join(lines) + "\n"

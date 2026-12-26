@@ -6,9 +6,12 @@ Build from `research/gigabyte-x99-ud4p` for this board. The [December 26 boot re
 |---|---|---|---|
 | `X99UD4P-F23f-PeiProbe.bin` | Legacy Only | Auto | Control. Adds the PEI probe to the community base. No storage correction. |
 | `X99UD4P-F23f-FullLab.bin` | Legacy Only | x4x4 | Original build at `c6b7c92`. Booted on the board with storage manually set to UEFI Only. |
-| `X99UD4P-F23f-FullLab-U2.bin` | **UEFI Only** | **x4x4** | Current FullLab output. Verified offline. Physical POST with these defaults is pending. |
+| `X99UD4P-F23f-FullLab-U2.bin` | Mixed defaults | Mixed defaults | Superseded. Its compressed external defaults retained Legacy Only and Auto. |
+| `X99UD4P-F23f-FullLab-U2r2.bin` | **UEFI Only** | **x4x4** | Current FullLab output. Verified offline. Physical POST with these defaults is pending. |
 
-The builder produces the control and the **-U2** file. It leaves any earlier `FullLab.bin` alone. Other PCI Device ROM Priority stays UEFI Only in all three. These scripts do not flash the board.
+The builder produces the control and **-U2r2** files. Earlier images remain untouched. Other PCI Device ROM Priority stays UEFI Only in each image. These scripts do not flash the board.
+
+Revision 2 synchronizes both AMI `StdDefaults` records. The external copy in FFS `9221315B-30BB-46B5-813E-1B1BF4712BD3` at `0x742FF0` retained the base values in revision 1. Its use during recovery or defaults loading has not been observed on hardware. EDK II with a 4 KiB dictionary fits the revised record in the original aligned slot. The builder checks the FFS header, decompresses it independently and compares all `0x1EAB` record bytes. The next file still begins at `0x7433E8`.
 
 ## What FullLab includes
 
@@ -31,11 +34,11 @@ python -B -m unittest discover -s build/c612-p1v10 -p test_boot_defaults.py -v
 python -B build/c612-p1v9/compile.py
 python -B build/c612-p1v10/compile.py
 python -B build/c612-p1v10/patch_f23f.py
-python -B build/c612-p1v10/boot_defaults.py build/c612-p1v10/runs/X99UD4P-F23f-FullLab-U2.bin
+python -B build/c612-p1v10/boot_defaults.py build/c612-p1v10/runs/X99UD4P-F23f-FullLab-U2r2.bin
 python -B build/c612-p1v10/verify_qemu.py
 ```
 
-The unit tests use synthetic data and the Python standard library. Stop if a step fails. The image comparison command checks the three embedded settings only. The full builder checks the base, extracted modules, IFR scopes, PE checksums, FIT and reserved regions, and writes `runs/verification-summary.txt`. A file left by a failed run does not count as a successful build.
+The tests use synthetic data and the Python standard library. An additional image test runs when a private U2r2 build is present. Stop if a step fails. The comparison command checks the three settings and agreement between the two records. The full builder checks the base, extracted modules, IFR scopes, PE checksums, FIT and reserved regions, and writes `runs/verification-summary.txt`. A file left by a failed run does not count as a successful build.
 
 ## Check a live boot
 
@@ -57,7 +60,10 @@ The following SHA-256 values identify local files from 2026-12-26. They do not r
 | Community `X99UD4PMod.F23f` | `4793c4cfab3a757895f38cb20affbe5a6cf77f12ed00a8297fb7b0fbbd4e085b` |
 | Control | `40342869e9e7786cecf85620ceb25f06f3e7d9faac1b433187f9f08d508b43dc` |
 | Original FullLab | `477bd0db5c09b2ee94c3a99602138c893f42c90b450ee6ca780b7ab6311ce7ca` |
-| FullLab-U2 | `0b27d2de831caea2546a43585d2ab4f54048187c756801866c60d07abf593dc1` |
+| Superseded FullLab-U2 | `0b27d2de831caea2546a43585d2ab4f54048187c756801866c60d07abf593dc1` |
+| FullLab-U2r2 | `bde8e528d6b81a1c4fd7a89e1753a2cab05f3f9cfbf9a175257decf003bb13da` |
+
+U2r2 differs from U2 only within `[0x742FF0, 0x7433E8)`. Independent UEFIExtract reads of the two external stores showed only the storage and PCIE_3 bytes changed.
 
 The board branch reproduced the original control and FullLab files byte for byte. The corrected build left the control unchanged. Relative to the original FullLab, the only changed byte before the DXE volume was `0x200507`. In the decompressed Setup PE, only the two storage default values and the PE checksum changed. Compression grew the Setup file by five bytes, moving the next four files by eight bytes for alignment. Their contents matched the original files exactly.
 

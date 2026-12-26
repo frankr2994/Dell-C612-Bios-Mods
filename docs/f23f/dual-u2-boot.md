@@ -2,7 +2,7 @@
 
 Set **BIOS Features → Storage Boot Option Control** and **Other PCI Device ROM Priority** to **UEFI Only**. Keep **PCIE_3 (IIO 0, IOU2)** at **x4x4**. The working system still has CSM enabled.
 
-The [FullLab-U2 builder](../../build/c612-p1v10/README.md) sets these defaults for this carrier. The original FullLab image already split the slot correctly but defaulted storage to **Legacy Only**. The corrected image has passed offline checks. Its first physical boot is pending.
+The [FullLab-U2r2 builder](../../build/c612-p1v10/README.md) sets these defaults for this carrier. The original FullLab image already split the slot correctly but defaulted storage to **Legacy Only**. The first U2 revision missed a second compressed defaults record. U2r2 has passed offline checks. Its first physical boot is pending.
 
 ## What happened on 2026-12-26
 
@@ -17,7 +17,7 @@ The evidence points to the legacy storage option ROM path. The test did not isol
 
 All offsets are hexadecimal, relative to the named variable. Byte values are hexadecimal. Both variables use GUID `EC87D643-EBA4-4BB5-A1E5-3F3E36B20DA9` and returned attributes `0x07`. Sizes were `0x04EC` for `Setup` and `0x17CD` for `IntelSetup`.
 
-| Field | Store + offset | Base F23f mod | Original FullLab | Live after recovery | FullLab-U2 default |
+| Field | Store + offset | Base F23f mod | Original FullLab | Live after recovery | FullLab-U2r2 default |
 |---|---|---|---|---|---|
 | **Storage Boot Option Control** | `Setup + 047F` | `02` | `02` | **`01` UEFI Only** | **`01`** |
 | Other PCI Device ROM Priority | `Setup + 0481` | `01` | `01` | `01` UEFI Only | `01` |
@@ -44,7 +44,8 @@ All offsets are hexadecimal, relative to the named variable. Byte values are hex
 1. Use the [F23f profile](../../build/c612-p1v10/boot_defaults.py) only with the [pinned community image](../../build/c612-p1v10/README.md#build-record). Re-identify the forms, variable sizes and offsets for any other base. F23c and F23f have different question IDs even where the byte offsets agree.
 2. Set `StdDefaults → Setup[0x047F]` at SPI file offset `0x200507` to `01`. Set **both** F23f Setup standard defaults, Q`01DE` and Q`0254`, to the same value. The value bytes are at `0x1B856` and `0x1CD15` inside the decompressed Setup PE. Keep Q`01E0` and Q`0255` for other PCI at `01`.
 3. Keep `StdDefaults → IntelSetup[0x0539]` at SPI file offset `0x200BF7` set to `00`. Keep the standard and manufacturing default flags on x4x4 in Platform Q`0219`. This split is specific to the dual-drive carrier.
-4. Re-extract the finished image. Check both copies of each Setup question, Platform Q`0219`, the module checksums and all bytes before `0x280000`. Only `0x200507` and `0x200BF7` may differ there from the base. The corrected image changes just `0x200507` there relative to the original FullLab.
+4. Match the entire nested `StdDefaults` record in the compressed NVRAM external defaults file at `0x742FF0` to the primary record at `0x200060`. Use the enclosing FFS GUID and record headers to identify both copies. The original FullLab and first U2 revision left the external copy at Legacy Only and Auto.
+5. Re-extract the finished image. Check both copies of each Setup question, Platform Q`0219`, the module checksums and all bytes before `0x280000`. Only `0x200507` and `0x200BF7` may differ there from the base. The corrected image changes just `0x200507` there relative to the original FullLab.
 
 ## Next bench check and recovery
 
