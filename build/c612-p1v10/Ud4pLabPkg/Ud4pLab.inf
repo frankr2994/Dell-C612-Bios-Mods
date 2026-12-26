@@ -1,0 +1,67 @@
+[Defines]
+  INF_VERSION                    = 0x0001001B
+  BASE_NAME                      = UD4PModDxe
+  FILE_GUID                      = 6D4F23F0-994D-4B10-A1C2-202612260001
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = Ud4pModDxeEntry
+
+[Sources]
+  Ud4pLab.h
+  PeiProbeHob.h
+  BifurcData.h
+  BifurcStrings.uni
+  BifurcVfr.vfr
+  Guard.nasm
+  HwCore.c
+  BifurcHii.c
+  LabUi.c
+  DriverMain.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Ud4pLabPkg/Ud4pLab.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  PrintLib
+  HobLib
+  DevicePathLib
+  HiiLib
+  UefiHiiServicesLib
+
+[Guids]
+  gEfiEventReadyToBootGuid
+  gEfiIfrTianoGuid
+
+[Protocols]
+  gEfiMpServiceProtocolGuid
+  gEfiFirmwareVolume2ProtocolGuid
+  gEfiSimpleTextInputExProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiHiiConfigAccessProtocolGuid
+  gEfiHiiConfigRoutingProtocolGuid
+  gEfiHiiDatabaseProtocolGuid
+  gEfiHiiStringProtocolGuid
+  gEfiPciRootBridgeIoProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiPciEnumerationCompleteProtocolGuid
+  gEfiNvmExpressPassThruProtocolGuid
+  gEfiComponentName2ProtocolGuid
+
+[Depex]
+  gEfiVariableArchProtocolGuid AND
+  gEfiVariableWriteArchProtocolGuid AND
+  gEfiMpServiceProtocolGuid AND
+  gEfiHiiDatabaseProtocolGuid AND
+  gEfiHiiStringProtocolGuid AND
+  gEfiHiiConfigRoutingProtocolGuid

@@ -1,0 +1,85 @@
+#include <Uefi/UefiMultiPhase.h>
+#include <Guid/HiiPlatformSetupFormset.h>
+#include "BifurcData.h"
+
+formset
+  guid      = UD4P_BIFURC_FORMSET_GUID,
+  title     = STRING_TOKEN(STR_BIFURC_TITLE),
+  help      = STRING_TOKEN(STR_BIFURC_HELP),
+  classguid = EFI_HII_PLATFORM_SETUP_FORMSET_GUID,
+
+  varstore UD4P_BIFURC_NVDATA,
+    varid = UD4P_BIFURC_VARSTORE_ID,
+    name  = Ud4pBifurcCfg,
+    guid  = UD4P_BIFURC_VARSTORE_GUID;
+
+  form
+    formid = UD4P_BIFURC_FORM_ID,
+    title  = STRING_TOKEN(STR_BIFURC_TITLE);
+
+    text
+      help   = STRING_TOKEN(STR_BIFURC_HELP),
+      text   = STRING_TOKEN(STR_HDR_STATUS),
+      text   = STRING_TOKEN(STR_VAL_STATUS);
+
+    subtitle text = STRING_TOKEN(STR_SEC_PCIE14);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P3A_LBL), text = STRING_TOKEN(STR_P3A_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P3B_LBL), text = STRING_TOKEN(STR_P3B_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P3C_LBL), text = STRING_TOKEN(STR_P3C_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P3D_LBL), text = STRING_TOKEN(STR_P3D_VAL);
+
+    oneof
+      varid      = Ud4pBifurcCfg.Iou1,
+      questionid = UD4P_QID_IOU1_PCIE14,
+      prompt     = STRING_TOKEN(STR_IOU1_PROMPT),
+      help       = STRING_TOKEN(STR_IOU1_HELP),
+      flags      = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_OPT_AUTO),     value = UD4P_IOU_AUTO,     flags = DEFAULT | MANUFACTURING;
+      option text = STRING_TOKEN(STR_OPT_X16),      value = UD4P_IOU_X16,      flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X8X8),     value = UD4P_IOU_X8X8,     flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X8X4X4),   value = UD4P_IOU_X8X4X4,   flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X4X4X8),   value = UD4P_IOU_X4X4X8,   flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X4X4X4X4), value = UD4P_IOU_X4X4X4X4, flags = 0;
+    endoneof;
+
+    subtitle text = STRING_TOKEN(STR_SEC_PCIE2);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P2A_LBL), text = STRING_TOKEN(STR_P2A_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P2B_LBL), text = STRING_TOKEN(STR_P2B_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P2C_LBL), text = STRING_TOKEN(STR_P2C_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P2D_LBL), text = STRING_TOKEN(STR_P2D_VAL);
+
+    oneof
+      varid      = Ud4pBifurcCfg.Iou0,
+      questionid = UD4P_QID_IOU0_PCIE2,
+      prompt     = STRING_TOKEN(STR_IOU0_PROMPT),
+      help       = STRING_TOKEN(STR_IOU0_HELP),
+      flags      = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_OPT_AUTO),     value = UD4P_IOU_AUTO,     flags = DEFAULT | MANUFACTURING;
+      option text = STRING_TOKEN(STR_OPT_X16),      value = UD4P_IOU_X16,      flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X8X8),     value = UD4P_IOU_X8X8,     flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X8X4X4),   value = UD4P_IOU_X8X4X4,   flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X4X4X8),   value = UD4P_IOU_X4X4X8,   flags = 0;
+      option text = STRING_TOKEN(STR_OPT_X4X4X4X4), value = UD4P_IOU_X4X4X4X4, flags = 0;
+    endoneof;
+
+    subtitle text = STRING_TOKEN(STR_SEC_PCIE3);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P1A_LBL), text = STRING_TOKEN(STR_P1A_VAL);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_P1B_LBL), text = STRING_TOKEN(STR_P1B_VAL);
+
+    oneof
+      varid      = Ud4pBifurcCfg.Iou2,
+      questionid = UD4P_QID_IOU2_PCIE3,
+      prompt     = STRING_TOKEN(STR_IOU2_PROMPT),
+      help       = STRING_TOKEN(STR_IOU2_HELP),
+      flags      = RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_OPT_X4X4),     value = UD4P_IOU2_X4X4,    flags = DEFAULT | MANUFACTURING;
+      option text = STRING_TOKEN(STR_OPT_X8),       value = UD4P_IOU2_X8,      flags = 0;
+      option text = STRING_TOKEN(STR_OPT_AUTO),     value = UD4P_IOU_AUTO,     flags = 0;
+    endoneof;
+
+    subtitle text = STRING_TOKEN(STR_SEC_OTHER);
+    text help = STRING_TOKEN(STR_EMPTY), text = STRING_TOKEN(STR_PCH_LBL), text = STRING_TOKEN(STR_PCH_VAL);
+    subtitle text = STRING_TOKEN(STR_FOOTER_NOTE);
+
+  endform;
+endformset;

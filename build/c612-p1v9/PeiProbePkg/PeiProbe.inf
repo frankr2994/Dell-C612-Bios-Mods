@@ -1,0 +1,27 @@
+[Defines]
+ INF_VERSION = 0x0001001B
+ BASE_NAME = V4PeiProbe
+ FILE_GUID = 9C4D82F0-5E71-4A13-B609-2E8C4F1A7D35
+ MODULE_TYPE = PEIM
+ VERSION_STRING = 1.0
+ ENTRY_POINT = V4PeiProbeEntry
+
+[Sources]
+ PeiProbe.c
+ PeiProbeHob.h
+ PeiGuard.nasm
+
+[Packages]
+ MdePkg/MdePkg.dec
+
+[LibraryClasses]
+ PeimEntryPoint
+ BaseLib
+ BaseMemoryLib
+ IoLib
+
+[Ppis]
+ gEfiPeiMemoryDiscoveredPpiGuid
+
+[Depex]
+ TRUE
