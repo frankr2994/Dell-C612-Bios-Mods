@@ -2,6 +2,8 @@
 
 Board-level reference for the **Gigabyte GA-X99-UD4P (rev. 1.0)** (SMBIOS product `X99-UD4P-CF`), Intel X99 (Wellsburg) PCH, LGA2011-3 Haswell-E/EP (`0x306F2`) and Broadwell-E/EP (`0x406F1`).
 
+For the later FullLab build and dual-drive POST issue, see [F23f recovery and working storage settings](../f23f/dual-u2-boot.md).
+
 ---
 
 ## 1. Platform & Firmware Identity
@@ -35,7 +37,8 @@ Board-level reference for the **Gigabyte GA-X99-UD4P (rev. 1.0)** (SMBIOS produc
 
 - **Broadwell-EP Ratio Writer Present in Stock F23c:** `GenericComponentPeiEntry` (FFS `6463B373-4B69-43A5-9F49-F19F79071B40`, PE32 SHA-256 `5333262c...`) reads `Setup` (`0x4EC` B), tests `MSR 0xCE[28]`, writes `0x1AE`/`0x1AF`/`0x1AD`, and selects `MSR 0x1AC[63]` for `0x406F1` (vs. `0x1AF[63]` for Haswell-EP).
 - **125 MHz / 5:4 DMI-PEG Strap Staging:** Three live trials accepted `125.04 MHz` / `01` (5:4) at staging (`GS_SHDW1` changed to `0x00000201`), but PEI exited `GenericComponentPei` (`+0x6393 == 0`) before `RDMSR 0x61E`, and DXE `IccPlatform` called `ResetClockToDefault(1)`, returning `Clock 1 Boot` to `100 MHz / 5:5`. See [`F23c-Firmware-Research.md`](F23c-Firmware-Research.md).
-- **Open Validation:** Live `V4TurboProbe` (`--board ud4p`) capture to verify `MSR 0x1AC[63]` readback and F23c clock HOB fields (`0xABC4` working value vs. upper bound) on physical hardware.
+- **Live F23c ratio tests:** On this E5-2697A v4 at 100 MHz, requests for 30×, 31× and 32× measured 30×, 31× and 31× in UEFI. `MSR 0x1AC[63]` was clear in the passive captures. The 32× table read back correctly without raising the measured ratio. See the [UD4P v4 measurements](https://github.com/frankr2994/Dell-C612-Bios-Mods/blob/08e002d505a5634ff3ba9db6afc199b1c4e17fbd/docs/firmware/broadwell-v4-tbu-ud4p-findings.md).
+- **Open validation:** Distinguish the F23c clock HOB working value from the upper bound at `0xABC4`. The F23f boot result does not establish a turbo unlock.
 
 ---
 

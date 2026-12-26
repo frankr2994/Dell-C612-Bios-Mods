@@ -2,7 +2,7 @@
 
 Part 1 — Live Read-Only PFLASH XIP PEI Verification (BOTH 16 MiB SPI images):
   Slices the exact 4 MiB FV_BB (0xC00000..0xFFFFFF) from X99UD4P-F23f-PeiProbe.bin AND
-  X99UD4P-F23f-FullLab.bin, maps read-only at 0xFFC00000..0xFFFFFFFF in QEMU Q35, executes
+  X99UD4P-F23f-FullLab-U2.bin, maps read-only at 0xFFC00000..0xFFFFFFFF in QEMU Q35, executes
   rebased V4PeiProbe XIP @ 0xFFD43EE4 (Stage 0 Pre-DRAM CAR -> HOB migration -> Stage 1 Post-DRAM),
   verifies Ring-0 #GP recovery on MSR 0x83F & 0x61E, Q35 LPC read, and valid HOB checksum.
 
@@ -23,6 +23,10 @@ import struct
 import subprocess
 import sys
 import time
+import boot_defaults
+
+if not __debug__:
+    raise SystemExit("Run without -O. QEMU verification requires Python assertions.")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -187,7 +191,9 @@ def run_ovmf_dxe_boot(name: str, drv_efi: Path, loader_efi: Path, vars_path: Pat
 def main():
     # Part 1: Live PFLASH XIP PEI checks on BOTH 16 MiB F23f images
     verify_f23f_xip_pei(HERE / "runs/X99UD4P-F23f-PeiProbe.bin")
-    verify_f23f_xip_pei(HERE / "runs/X99UD4P-F23f-FullLab.bin")
+    full = HERE / "runs/X99UD4P-F23f-FullLab-U2.bin"
+    boot_defaults.check_profile(*boot_defaults.read_defaults(full.read_bytes()))
+    verify_f23f_xip_pei(full)
 
     # Part 2: Live x64 OVMF DXE verification
     loader_efi = HERE / "runs/Ud4pTestLoader.efi"

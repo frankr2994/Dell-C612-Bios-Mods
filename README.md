@@ -2,6 +2,14 @@
 
 Device-specific firmware research and UEFI tooling scoped to the **Gigabyte GA-X99-UD4P** (rev. 1.0, Intel X99 / Wellsburg / BIOS **F23c** & **F23f**).
 
+## F23f and dual U.2 storage
+
+If POST stops at the Gigabyte splash screen with both U.2 drives installed, check **Storage Boot Option Control = UEFI Only**, **Other PCI Device ROM Priority = UEFI Only** and **PCIE_3 = x4x4**. The successful boot retained CSM and the Legacy Only display setting.
+
+- [December 26 recovery and working NVRAM settings](docs/f23f/dual-u2-boot.md) cover the failure, the captured values, the image defaults and the next hardware check.
+- [F23f FullLab-U2 build and verification](build/c612-p1v10/README.md) applies the storage fix in both Setup questions and the embedded standard defaults. The original FullLab booted after a manual correction. FullLab-U2 has only been tested offline.
+- [Read the two setup variables on Windows](probes/Read-Ud4pSetup.py) and [compare the boot settings](build/c612-p1v10/README.md#check-a-live-boot). Keep captures and firmware files private.
+
 ## Scope
 
 - [`docs/f23c/board-baseline.md`](docs/f23c/board-baseline.md) — Hardware & firmware baseline (F23c vs. F23f deltas, `Setup` `0x4EC` / `ProcMitAttrib` stores, verified clock behavior, and DualBIOS recovery notes).
@@ -13,6 +21,7 @@ Device-specific firmware research and UEFI tooling scoped to the **Gigabyte GA-X
 
 ## Related Branches
 
+- `experiment/broadwell-v4-tbu` — CPU experiments. Use this Gigabyte branch for subsequent F23f dual U.2 builds.
 - `main` — Full repository baseline.
 - `research/haswell-broadwell-cpu` — Non-device-specific Haswell-EP v3 & Broadwell-EP v4 CPU research (turbo ratios, TBU/microcode, BCLK straps, DMI/PEG ratio lock, Intel datasheets).
 - `research/x99-c612-firmware-components` — Cross-board Option ROM & EFI driver update review (including F23c vs. F23f mod component diff).

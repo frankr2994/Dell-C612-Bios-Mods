@@ -7,12 +7,13 @@ Inputs:
 
 Outputs (in gitignored build/c612-p1v10/runs/):
   1. X99UD4P-F23f-PeiProbe.bin  - Control image: F23f + V4PeiProbe XIP PEIM ONLY (stock uCode 0x0B000041 in FIT/PEI)
-  2. X99UD4P-F23f-FullLab.bin   - Full-boat 5-pillar image:
+  2. X99UD4P-F23f-FullLab-U2.bin - FullLab for the dual U.2 carrier:
        Pillar 1: 0x406F1 rev 0x0B000041 removed from FIT/PEI (compacted, C_V=1) -> moved to DXE RAW FFS (5A4F6F10)
        Pillar 2: V4PeiProbe XIP PEIM spliced in FV_BB APRIORI #12 (rebased to 0xFFD43EE4)
        Pillar 3: PlatformCpuPolicy RDIMM check patched to preserve explicit Enabled while keeping Auto stock-safe
        Pillar 4: Setup IFR (Gear Ratio / Host-PCIe Clock / Spread Spectrum) + Platform IFR (Form 0x0385 Auto Cstate) unhidden
        Pillar 5: UD4PModDxe (F9 Lab Menu, Microcode ON/OFF toggle default ON, Rev-0 probes, 0xE2 control, USB export)
+       Pillar 6: PCIE_3 x4x4 and UEFI-only storage defaults in StdDefaults and IFR
 """
 import glob
 import hashlib
@@ -23,6 +24,10 @@ import subprocess
 import sys
 from uuid import UUID
 import zlib
+import boot_defaults
+
+if not __debug__:
+    raise SystemExit("Run without -O. Firmware verification requires Python assertions.")
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -72,11 +77,6 @@ UD4P_DXE_DEPEX = (
     b"\x08"
 )
 STOCK_PCD_DEPEX = bytes.fromhex("02254df301e24dad233ff336353ff323f108")
-
-# Audited NVAR StdDefaults -> IntelSetup offset for IOU2 (PCIE_3 bifurcation)
-NVAR_INTELSETUP_OFF = 0x2006A8
-NVAR_INTELSETUP_DATA_OFF = 0x2006BE  # after 11B NVAR header + "IntelSetup\0"
-INTELSETUP_IOU2_PCIE3_OFF = NVAR_INTELSETUP_DATA_OFF + 0x0539  # 0x200BF7
 
 # Audited F23f offsets
 FIT_OFF = 0xBF0000
@@ -324,7 +324,7 @@ def patch_platform_cpu_policy(pe_bytes: bytes) -> bytes:
 
 
 def patch_setup_ifr(pe_bytes: bytes) -> bytes:
-    """Unhide M.I.T. Host/PCIe Clock (0x0E), Gear Ratio (0x0F), Spread Spectrum (0x10) in F23f Setup."""
+    """Expose clock controls and default both Storage Boot Option Control questions to UEFI Only."""
     out = bytearray(pe_bytes)
     orig_cnt = walk_ifr_verify(pe_bytes, 0x146F4, 0xC21D, "Setup-orig")
 
@@ -333,6 +333,7 @@ def patch_setup_ifr(pe_bytes: bytes) -> bytes:
         assert out[off:off + 6] == bytes.fromhex("120654030000"), f"Unexpected Setup IFR at {hex(off)}"
         out[off:off + 6] = bytes.fromhex("12065403ffff")
 
+    boot_defaults.apply_storage_ifr(out)
     new_cnt = walk_ifr_verify(bytes(out), 0x146F4, 0xC21D, "Setup-patched")
     assert new_cnt == orig_cnt
     return update_pe_checksum(bytes(out))
@@ -357,15 +358,9 @@ def patch_platform_ifr(pe_bytes: bytes) -> bytes:
         "090777033000ff"
         "2902"
     )
-    iou2_new = bytes.fromhex(
-        "0591ca04d604190201003905101000ff00"
-        "0907db04300000"
-        "09075c0a000001"
-        "090777030000ff"
-        "2902"
-    )
-    assert out[0x1BC5F:0x1BC5F + len(iou2_orig)] == iou2_orig, "Platform IFR Q 0x0219 (IOU2) bytes mismatch"
-    out[0x1BC5F:0x1BC5F + len(iou2_new)] = iou2_new
+    position = boot_defaults.IOU2_QUESTION
+    boot_defaults.require_bytes(out, position, iou2_orig, "Platform Q0219 Auto default")
+    out[position:position + len(iou2_orig)] = boot_defaults.IOU2_X4X4_IFR
 
     new_cnt = walk_ifr_verify(bytes(out), 0x16834, 0x3185A, "Platform-patched")
     assert new_cnt == orig_cnt
@@ -546,6 +541,10 @@ def verify_with_uefiextract(img_path: Path, base_stderr: str, expect_full: bool)
             pe.close()
             if ifr_args:
                 walk_ifr_verify(pe_data, ifr_args[0], ifr_args[1], f"reextracted-{name}")
+            if name == "Setup":
+                boot_defaults.check_setup_ifr(pe_data, boot_defaults.UEFI_ONLY)
+            elif name == "Platform":
+                boot_defaults.check_platform_ifr(pe_data)
             shutil.rmtree(ex_dir)
         shutil.rmtree(dmp)
     else:
@@ -584,7 +583,7 @@ def main():
     verify_with_uefiextract(ctrl_path, base_stderr, expect_full=False)
 
     # =========================================================================
-    # IMAGE 2: X99UD4P-F23f-FullLab.bin (Full-Boat 5-Pillar Image)
+    # IMAGE 2: X99UD4P-F23f-FullLab-U2.bin (dual U.2 defaults)
     # =========================================================================
     full = bytearray(base)
 
@@ -634,19 +633,11 @@ def main():
         placed[label] = (cursor, len(blob))
         cursor += len(blob)
 
-    # Pillar 6: Set StdDefaults -> IntelSetup[0x0539] (IOU2 / PCIE_3) = 0x00 (x4x4)
-    # so Load Optimized Defaults / CMOS clear keeps both U.2 drives working out of the box!
-    assert base[NVAR_INTELSETUP_OFF:NVAR_INTELSETUP_OFF + 4] == b"NVAR"
-    assert base[NVAR_INTELSETUP_OFF + 9] == 0x83  # VALID|ASCII_NAME|RUNTIME (no ext header/checksum)
-    assert base[NVAR_INTELSETUP_OFF + 11:NVAR_INTELSETUP_DATA_OFF] == b"IntelSetup\x00"
-    assert base[INTELSETUP_IOU2_PCIE3_OFF] == 0xFF, f"Unexpected StdDefaults IOU2 byte: {hex(base[INTELSETUP_IOU2_PCIE3_OFF])}"
-    full[INTELSETUP_IOU2_PCIE3_OFF] = 0x00
-
+    # Keep the cold-start defaults consistent with Setup and Platform IFR.
+    boot_defaults.apply_defaults(full)
     full_bytes = bytes(full)
 
-    # Verify critical untouched regions: Descriptor/GbE/ME/NVRAM except the single audited IOU2 StdDefaults byte
-    assert full_bytes[:INTELSETUP_IOU2_PCIE3_OFF] == base[:INTELSETUP_IOU2_PCIE3_OFF], "Region before 0x200BF7 unexpectedly modified!"
-    assert full_bytes[INTELSETUP_IOU2_PCIE3_OFF + 1:DXE_FV_OFF] == base[INTELSETUP_IOU2_PCIE3_OFF + 1:DXE_FV_OFF], "Region 0x200BF8..0x280000 unexpectedly modified!"
+    boot_defaults.verify_prefix(base, full_bytes)
     assert full_bytes[STARTUP_AP_OFF:] == base[STARTUP_AP_OFF:], "Startup AP / VTF unexpectedly modified!"
     assert full_bytes[OFF_MPDT:OFF_MPDT + 16] == base[OFF_MPDT:OFF_MPDT + 16], "MPDT unexpectedly modified!"
 
@@ -655,8 +646,9 @@ def main():
     u_off, u_len = placed["Ud4pUcode406F1 (0x0B000041 RAW)"]
     assert len(raw_hits) == 1 and u_off < raw_hits[0][0] < u_off + u_len, f"Bad 0x406F1 scan: {raw_hits}"
 
-    full_path = OUT_DIR / "X99UD4P-F23f-FullLab.bin"
+    full_path = OUT_DIR / "X99UD4P-F23f-FullLab-U2.bin"
     full_path.write_bytes(full_bytes)
+    boot_defaults.verify_prefix(base, full_path.read_bytes())
     verify_with_uefiextract(full_path, base_stderr, expect_full=True)
 
     lines = [
@@ -671,8 +663,10 @@ def main():
     for label, (off, sz) in placed.items():
         lines.append(f"  - {label:42s} @ 0x{off:06X} ({sz} bytes)")
     lines.append(f"DXE free space remaining: {(DXE_FV_END - ((cursor + 7) & ~7)) / 1024:.1f} KiB")
-    lines.append(f"StdDefaults IntelSetup[0x0539] (PCIE_3/IOU2 @ 0x{INTELSETUP_IOU2_PCIE3_OFF:06X}): 0xFF -> 0x00 (x4x4 default)")
-    lines.append(f"Untouched Descriptor/ME/NVRAM (except 0x200BF7) & Startup AP/VTF (0xFFD000..0xFFFFFF): VERIFIED")
+    lines.append("FullLab-U2 Setup[0x047F] @ 0x200507 and Q01DE/Q0254: 0x02 -> 0x01 (UEFI Only)")
+    lines.append("FullLab-U2 Setup[0x0481] and Q01E0/Q0255: 0x01 (Other PCI UEFI Only, unchanged)")
+    lines.append("FullLab-U2 IntelSetup[0x0539] @ 0x200BF7 and Q0219: 0xFF -> 0x00 (PCIE_3 x4x4)")
+    lines.append("Verified pre-DXE region (except 0x200507 and 0x200BF7) and Startup AP/VTF unchanged")
     lines.append(f"UEFIExtract NE A76: 0 new warnings on both Control and FullLab images; 0x406F1 isolated strictly in 5A4F6F10")
     summary = "\n".join(lines) + "\n"
     (OUT_DIR / "verification-summary.txt").write_text(summary, encoding="utf-8")

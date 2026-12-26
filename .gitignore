@@ -42,6 +42,11 @@
 /SMBIOS-*.TXT
 /STRAP-*.TXT
 V4P-[0-9][0-9][0-9].TXT
+UD4PLAB-*.TXT
+UD4P-NVRAM-*/
+UD4P-read-*.log
+*.F23f
+*.23c
 /v4Log.7z
 /Xeon-E5-26xx-v4-BCLK.log
 
