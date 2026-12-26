@@ -5,7 +5,7 @@
 enum { Accept, Ignore, WriteFault, ReadFault, Clears, Drift, RollbackFault,
        WrongTable, AlreadySet, ReadBeforeFault, PowerEvent, Locked, WrongRevision, NoCounter,
        Lower, Stock, Mismatch, MidFault, Reassert, LateClear, FirstClear,
-       NoSmi, SmiWrap, SmiFault, SmiDuringRead, After60, WindowFault };
+       NoSmi, SmiWrap, SmiFault, SmiDuringRead, After60, WindowFault, RevZero };
 STATIC UINT32 mCase, mReads, mWrites;
 STATIC UINT32 mSmi, mSmiReads;
 STATIC UINT64 mSelector;
@@ -41,7 +41,7 @@ STATIC BOOLEAN Capture (SAMPLE *S, CONST POINT *Point)
     S->Ae ^= 1;
   }
   S->Af = STOCK_AF;
-  S->Revision = mCase == WrongRevision ? 0 : REVISION;
+  S->Revision = mCase == WrongRevision ? 0x0B00003800000000ULL : (mCase == RevZero ? REVISION_REV0 : REVISION);
   S->Topology = 0x100020;
   S->Platform = BIT28 | 0x1A00;
   S->Flex = mCase == Locked ? BIT20 : 0;
@@ -109,7 +109,7 @@ STATIC BOOLEAN Matches (CONST SAMPLE *S, UINT32 Expected)
 {
   // Check live limit indications, not sticky historical events or generic turbo clipping.
   return (BOOLEAN)(S->Valid && Expected && Profile (S->Ad, S->Ae) == Expected && S->Af == STOCK_AF &&
-    S->Revision == REVISION && S->Topology == 0x100020 && (S->Platform & BIT28) &&
+    (S->Revision == REVISION || S->Revision == REVISION_REV0) && S->Topology == 0x100020 && (S->Platform & BIT28) &&
     (UINT8)(S->Platform >> 8) == 26 && S->Flex == 0 && !(S->Misc & BIT38) &&
     (S->Misc & BIT16) && !(S->Thermal & (BIT0 | BIT2 | BIT4 | BIT10 | BIT12)) &&
     !(S->Reasons & (BIT0 | BIT1 | BIT2 | BIT6 | BIT8)));
@@ -435,7 +435,7 @@ BOOLEAN SelfTests (VOID)
     {"first_clear", "selector_changed", 1, TRUE}, {"no_smi", "held", 2, TRUE},
     {"wrap", "selector_changed", 1, TRUE}, {"lost_smi", "selector_changed", 1, TRUE},
     {"in_read", "selector_changed", 1, TRUE}, {"after_60", "selector_changed", 1, TRUE},
-    {"window_fault", "sample_gp", 2, TRUE}
+    {"window_fault", "sample_gp", 2, TRUE}, {"rev_zero", "held", 2, TRUE}
   };
   STATIC TRIAL T;
   BOOLEAN Ok, Passed;

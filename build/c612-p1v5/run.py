@@ -52,7 +52,8 @@ def boot(variant):
                 time.sleep(.5)
                 if proc.poll() is not None:
                     raise RuntimeError(f"QEMU stopped, see {out}")
-                if fixture and not prompted and b"No Enter needed." in (out / "serial.txt").read_bytes():
+                serial = out / "serial.txt"
+                if fixture and not prompted and serial.exists() and b"No Enter needed." in serial.read_bytes():
                     prompted = True
                     for key in keys:
                         proc.stdin.write(f"sendkey {key} 80\n".encode())
@@ -78,11 +79,11 @@ def boot(variant):
     log = report.decode("ascii")
     print(variant, log.splitlines()[-2:], flush=True)
     assert b"ASSERT" not in (out / "debug.txt").read_bytes()
-    assert f"version=1.4 fixture={int(fixture)} file=V4T-001.TXT" in log
+    assert f"version=1.5 fixture={int(fixture)} file=V4T-001.TXT" in log
     if fixture:
         assert prompted and f"INPUT confirmed={int(variant == 'confirm')}" in log
         assert "GUARD recovered=1" in log and "busy_ratio_x1000=31000" in log
-        assert log.count("pass=1") == 27 and "pass=0" not in log
+        assert log.count("pass=1") == 28 and "pass=0" not in log
         traces = log.split("TIMING ticks_per_us=2600 ")[1:]
         assert len(traces) == 7
         schedule = [0, 1, 5, 10, 25, 50, 100] + list(range(250, 1000001, 250))

@@ -343,7 +343,7 @@ STATIC EFI_STATUS Execute (EFI_HANDLE Image)
   if (EFI_ERROR (mResult)) {
     return mResult;
   }
-  Print (L"16-core profile %ux | %a | %s\r\n", Expected, Ready ? "READY" : "BLOCKED", mName);
+  Print (L"16-core profile %ux | ucode %08x | %a | %s\r\n", Expected, (UINT32)(End.Revision >> 32), Ready ? "READY" : "BLOCKED", mName);
   if ((!Direct && !Armed) || !Ready || !Confirm ()) {
     Line ("NO_WRITE ready=%u requested=%u", Ready, Armed);
     Print (L"No MSR writes.\r\n");
@@ -392,13 +392,13 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
 {
   EFI_STATUS Status, Close;
   EFI_TIME Time;
-  Print (L"V4TurboTest 1.4 | UD4P F23c | 1 second | 250 us selector and SMI timing\r\n");
+  Print (L"V4TurboTest 1.5 | UD4P F23c | 1 second | 250 us selector and SMI timing\r\n");
   Status = OpenUsbLog (Image);
   if (EFI_ERROR (Status)) {
     Print (L"Writable removable FAT32 USB required. No MSR writes. (%r)\r\n", Status);
     return Status;
   }
-  Line ("V4TURBOTEST version=1.4 fixture=%u file=%s", FIXTURE, mName);
+  Line ("V4TURBOTEST version=1.5 fixture=%u file=%s", FIXTURE, mName);
   if (!EFI_ERROR (gRT->GetTime (&Time, NULL))) {
     Line ("RTC %04u-%02u-%02uT%02u:%02u:%02u", Time.Year, Time.Month, Time.Day, Time.Hour, Time.Minute, Time.Second);
   }

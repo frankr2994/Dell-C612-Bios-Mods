@@ -27,7 +27,7 @@ Every other byte — Flash Descriptor, ME, GbE, DXE FV, FFS headers, Startup AP 
 2. Confirm **`B_BIOS`** holds verified stock F23c and back up current `M_BIOS` before flashing.
 3. Flash **`M_BIOS` only** (`runs/X99UD4P-F23c-Rev0.bin`).
 4. **Boot strictly to UEFI** (do **not** boot Windows at rev 0 due to **BDX90** LLC erratum risk and OS microcode loading).
-5. Run [V4TurboProbe 1.2](../c612-p1v2/README.md), [V4MailboxProbe 1.0](../c612-p1v6/README.md), and [V4TurboTest 1.4](../c612-p1v5/README.md) on the `32×` profile and verify `MSR 0x08B == 0` in the logs.
+5. Run [V4TurboProbe 1.2](../c612-p1v2/README.md), [V4MailboxProbe 1.0](../c612-p1v6/README.md), and [V4TurboTest 1.5](../c612-p1v5/README.md) on the `32×` profile and verify `MSR 0x08B == 0` in the logs.
 
 ## Build & Verify Offline
 
