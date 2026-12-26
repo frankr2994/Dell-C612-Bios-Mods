@@ -3,6 +3,8 @@
 Experimental branch cut from `research/haswell-broadwell-cpu` for investigating **Intel Xeon E5 v4 (Broadwell-EP, `0x406F1`)** turbo ratio overrides (`MSR 0x1AC[63]` / `0x1AD..0x1AF`), rev-0 microcode behavior, and BCLK/strap alternatives.
 
 - **Start here:** [`docs/firmware/broadwell-v4-tbu-experiment-plan.md`](docs/firmware/broadwell-v4-tbu-experiment-plan.md)
+- **UD4P F23c empirical findings (Steps 1–3):** [`docs/firmware/broadwell-v4-tbu-ud4p-findings.md`](docs/firmware/broadwell-v4-tbu-ud4p-findings.md) — `V4TurboProbe`, `V4TurboTest` 1.1–1.4 (`MSR 0x1AC[63]` 1 s traces & BSP SMI counter), and Windows sustained-load results for 30×, 31×, and 32× profiles.
+- **UD4P selector experiment** — [V4TurboTest 1.4 instructions and source](build/c612-p1v5/README.md) for the E5-2697A v4 on F23c with the measured 30×, 31× and 32× profiles. Inspection is the default. The optional active mode samples the selector and SMI counter for one second and checks restoration.
 - **Deep research article (30 pp.):** [`docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx`](docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx) — Broadwell-EP (`06_4F`) turbo and frequency workarounds across 6 control planes (UEFI/NVRAM, pre-`BIOS_RESET_CPL` PEI/B2P & DXE, Wellsburg ME ICC / clockgen BCLK, VRM IMON / PECI, `406F0` ES / OEM silicon, and JTAG/fault-injection surfaces).
 
 ## Included Reference & Tooling (from `research/haswell-broadwell-cpu`)

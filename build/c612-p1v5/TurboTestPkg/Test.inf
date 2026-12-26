@@ -1,0 +1,37 @@
+[Defines]
+ INF_VERSION = 0x0001001B
+ BASE_NAME = V4TurboTest
+ FILE_GUID = b14a3e44-ffa6-484b-b4f5-a582bed6fc12
+ MODULE_TYPE = UEFI_APPLICATION
+ VERSION_STRING = 1.4
+ ENTRY_POINT = UefiMain
+
+[Sources]
+ Main.c
+ Experiment.c
+ Idt.c
+ Test.h
+ Guard.nasm
+
+[Packages]
+ MdePkg/MdePkg.dec
+
+[LibraryClasses]
+ UefiApplicationEntryPoint
+ UefiLib
+ BaseLib
+ BaseMemoryLib
+ PrintLib
+ UefiBootServicesTableLib
+ UefiRuntimeServicesTableLib
+ MemoryAllocationLib
+ DevicePathLib
+
+[Protocols]
+ gEfiLoadedImageProtocolGuid
+ gEfiSimpleFileSystemProtocolGuid
+ gEfiDevicePathProtocolGuid
+ gEfiBlockIoProtocolGuid
+ gEfiSmbiosProtocolGuid
+ gEfiMpServiceProtocolGuid
+ gEfiShellParametersProtocolGuid
