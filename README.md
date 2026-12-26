@@ -2,6 +2,10 @@
 
 Device-specific firmware research and UEFI tooling scoped to the **Gigabyte GA-X99-UD4P** (rev. 1.0, Intel X99 / Wellsburg / BIOS **F23c** & **F23f**).
 
+## Normal BIOS menu expansion
+
+The [native Setup plan](docs/f23f/native-setup.md) extends the owner-confirmed **Peripherals** menu with ReBAR and GPU BAR sizing, MMIO windows, v3 turbo unlock eligibility, v4 settings and recovery. These are planned additions. The [firmware trace](docs/f23f/resource-trace.md) identifies existing controls, missing driver support and test requirements. The [78-question map](docs/f23f/setup-map.csv) compares the form definitions, U2r2 defaults and working FullLab settings.
+
 ## F23f and dual U.2 storage
 
 If POST stops at the Gigabyte splash screen with both U.2 drives installed, check **Storage Boot Option Control = UEFI Only**, **Other PCI Device ROM Priority = UEFI Only** and **PCIE_3 = x4x4**. The successful boot retained CSM and the Legacy Only display setting.

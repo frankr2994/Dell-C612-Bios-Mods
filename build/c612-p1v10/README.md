@@ -2,6 +2,8 @@
 
 Build from `research/gigabyte-x99-ud4p` for this board. The [December 26 boot record](../../docs/f23f/dual-u2-boot.md) explains why the storage default matters even when PCIE_3 is split correctly.
 
+The [native Setup plan](../../docs/f23f/native-setup.md) describes future ReBAR, MMIO and CPU menus. Only the PCIe slot page has been confirmed under Peripherals on this hardware.
+
 | Image | Storage ROM | PCIE_3 | Evidence |
 |---|---|---|---|
 | `X99UD4P-F23f-PeiProbe.bin` | Legacy Only | Auto | Control. Adds the PEI probe to the community base. No storage correction. |
@@ -30,15 +32,16 @@ Run from the branch root on Windows. Use normal Python with assertions enabled. 
 - UEFIExtract NE A76 at `uefitool/UEFIExtract_NE_A76_win64/UEFIExtract.exe`. For emulation, use QEMU with `share/edk2-x86_64-code.fd` under `%ProgramFiles%\qemu`.
 
 ```powershell
-python -B -m unittest discover -s build/c612-p1v10 -p test_boot_defaults.py -v
+python -B -m unittest discover -s build/c612-p1v10 -p "test_*.py" -v
 python -B build/c612-p1v9/compile.py
 python -B build/c612-p1v10/compile.py
 python -B build/c612-p1v10/patch_f23f.py
 python -B build/c612-p1v10/boot_defaults.py build/c612-p1v10/runs/X99UD4P-F23f-FullLab-U2r2.bin
+python -B -m unittest discover -s build/c612-p1v10 -p "test_*.py" -v
 python -B build/c612-p1v10/verify_qemu.py
 ```
 
-The tests use synthetic data and the Python standard library. An additional image test runs when a private U2r2 build is present. Stop if a step fails. The comparison command checks the three settings and agreement between the two records. The full builder checks the base, extracted modules, IFR scopes, PE checksums, FIT and reserved regions, and writes `runs/verification-summary.txt`. A file left by a failed run does not count as a successful build.
+The tests use synthetic data and the Python standard library. The second run also checks the local image and the [78-question map](../../docs/f23f/setup-map.csv) against both form packages. The map test targets the recorded U2r2 layout. Re-audit PE offsets if module sizes change. Stop if a step fails. The comparison command checks the three settings and agreement between the two records. The full builder checks the base, extracted modules, IFR scopes, PE checksums, FIT and reserved regions, and writes `runs/verification-summary.txt`. A file left by a failed run does not count as a successful build.
 
 ## Check a live boot
 

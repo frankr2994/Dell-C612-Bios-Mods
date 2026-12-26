@@ -1,9 +1,11 @@
-"""Read only the UD4P Setup and IntelSetup runtime variables on Windows.
+"""Read the UD4P Setup and IntelSetup runtime variables on Windows.
 
 Run in an elevated console from the repo root. No AMI tool or driver needed.
 The binary captures are private. They may contain machine-specific data.
+Use --rebar-status for a separate, print-only query of three driver variables.
 """
 
+import argparse
 import ctypes as ct
 from ctypes import wintypes as wt
 from datetime import datetime
@@ -47,12 +49,59 @@ def enable_read_access(kernel, security):
         kernel.CloseHandle(token)
 
 
-def capture():
+def firmware_reader():
     kernel = ct.WinDLL("kernel32", use_last_error=True)
     enable_read_access(kernel, ct.WinDLL("advapi32", use_last_error=True))
     read = kernel.GetFirmwareEnvironmentVariableExW
     read.argtypes = [wt.LPCWSTR, wt.LPCWSTR, wt.LPVOID, wt.DWORD, ct.POINTER(wt.DWORD)]
     read.restype = wt.DWORD
+    return read
+
+
+def describe_rebar(name, raw):
+    """Decode only the public fields of the two driver versions in F23f."""
+    if name == "ReBarState" and len(raw) == 1:
+        return f"maximum selector {raw[0]}"
+    if name == "NvStrapsReBarStatus" and len(raw) == 8:
+        return f"status {int.from_bytes(raw[:4], 'little')}, error {raw[4]}, site {raw[5]}"
+    if name == "NvStrapsReBar" and len(raw) >= 14:
+        # v0.4 serializes three counted arrays after an 11-byte header.
+        pos = 11
+        selectors = raw[pos]
+        for maximum, width in ((8, 10), (8, 24), (10, 7)):
+            if pos >= len(raw) or raw[pos] > maximum:
+                return "unrecognized layout"
+            pos += 1 + raw[pos] * width
+        if pos == len(raw):
+            return (f"PCI selector {raw[0]}, global mode {raw[1] & 3}, "
+                    f"GPU selectors {selectors} (v0.4 layout)")
+    return "unrecognized layout"
+
+
+def rebar_status():
+    """Report only selectors and driver status. Omit device addresses and topology."""
+    read = firmware_reader()
+    nv_guid = "{E3EE4A27-E2A2-4435-BBA3-184CCAD935A8}"
+    for name, guid in (
+        ("ReBarState", "{A3C5B77A-C88F-4A93-BF1C-4A92A32C65CE}"),
+        ("NvStrapsReBar", nv_guid),
+        ("NvStrapsReBarStatus", nv_guid),
+    ):
+        buf = ct.create_string_buffer(4096)
+        attrs = wt.DWORD()
+        length = read(name, guid, buf, len(buf), ct.byref(attrs))
+        if not length:
+            error = ct.get_last_error()
+            if error == 203:  # ERROR_ENVVAR_NOT_FOUND
+                print(f"{name} absent at runtime")
+                continue
+            raise OSError(f"{name} read failed. {ct.WinError(error)}")
+        summary = describe_rebar(name, buf.raw[:length])
+        print(f"{name} {length} bytes, attributes {attrs.value:#x}, {summary}")
+
+
+def capture():
+    read = firmware_reader()
     stores = {}
     for name, size in STORES.items():
         buf = ct.create_string_buffer(65536)
@@ -74,9 +123,16 @@ def capture():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rebar-status", action="store_true",
+                        help="only print the two ReBAR drivers' runtime state, save no dump")
+    args = parser.parse_args()
     if sys.platform != "win32":
         sys.exit("This collector requires Windows.")
     try:
-        capture()
+        if args.rebar_status:
+            rebar_status()
+        else:
+            capture()
     except (OSError, ValueError) as exc:
         sys.exit(str(exc))
