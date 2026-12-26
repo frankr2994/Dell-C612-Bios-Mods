@@ -1,0 +1,37 @@
+[Defines]
+ INF_VERSION = 0x0001001B
+ BASE_NAME = V4MailboxProbe
+ FILE_GUID = 3e2a7c91-094f-41f8-b10e-7b68a3d56422
+ MODULE_TYPE = UEFI_APPLICATION
+ VERSION_STRING = 1.0
+ ENTRY_POINT = UefiMain
+
+[Sources]
+ Main.c
+ Mailbox.c
+ Idt.c
+ Probe.h
+ Guard.nasm
+
+[Packages]
+ MdePkg/MdePkg.dec
+
+[LibraryClasses]
+ UefiApplicationEntryPoint
+ UefiLib
+ BaseLib
+ BaseMemoryLib
+ PrintLib
+ UefiBootServicesTableLib
+ UefiRuntimeServicesTableLib
+ MemoryAllocationLib
+ DevicePathLib
+
+[Protocols]
+ gEfiLoadedImageProtocolGuid
+ gEfiSimpleFileSystemProtocolGuid
+ gEfiDevicePathProtocolGuid
+ gEfiBlockIoProtocolGuid
+ gEfiSmbiosProtocolGuid
+ gEfiMpServiceProtocolGuid
+ gEfiShellParametersProtocolGuid

@@ -7,7 +7,9 @@ Experimental branch cut from `research/haswell-broadwell-cpu` for investigating 
 - **UD4P F23c [empirical findings](docs/firmware/broadwell-v4-tbu-ud4p-findings.md)** — UEFI measurements for 30×, 31× and 32×, plus Windows workloads with the 32× profile selected.
 - **[F23c ratio writers and idle-state policy](docs/firmware/ud4p-f23c-ratio-and-idle-trace.md)** — PEI, DXE and SMM code paths, Windows frequency counters and the registered DIMM count measured by V4TurboProbe 1.1.
 - **[V4TurboProbe 1.2 for UD4P](build/c612-p1v2/README.md)** — read-only USB boot application that compares the indexed ratio fields in the F23c handoff and DXE provider.
+- **[V4MailboxProbe 1.0 for UD4P](build/c612-p1v6/README.md)** — `#GP`-guarded read-opcode `MSR 0x150` probe (opcodes `0x01`, `0x10`, `0x1C` only) for stock (`0x0B00002E`) vs. rev-0 baseline comparisons.
 - **UD4P selector experiment** — [V4TurboTest 1.4 instructions and source](build/c612-p1v5/README.md) for the E5-2697A v4 on F23c with the measured 30×, 31× and 32× profiles. Inspection is the default. The optional active mode samples the selector and SMI counter for one second and checks restoration.
+- **Step 4 rev-0 image builder** — [UD4P F23c rev-0 builder and verifier](build/c612-p1v7/README.md) for surgical FIT-compacted `0x406F1` microcode removal (`M_BIOS` only, preserving Startup AP data at `0xFFD000` and stock F23c on `B_BIOS`).
 - **Deep research article (30 pp.):** [`docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx`](docs/firmware/Broadwell-EP-Turbo-Unlock-Workarounds.docx) — Broadwell-EP (`06_4F`) turbo and frequency workarounds across 6 control planes (UEFI/NVRAM, pre-`BIOS_RESET_CPL` PEI/B2P & DXE, Wellsburg ME ICC / clockgen BCLK, VRM IMON / PECI, `406F0` ES / OEM silicon, and JTAG/fault-injection surfaces).
 
 ## Included Reference & Tooling (from `research/haswell-broadwell-cpu`)
