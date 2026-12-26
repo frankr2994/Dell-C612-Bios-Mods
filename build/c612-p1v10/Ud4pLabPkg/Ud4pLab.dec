@@ -1,0 +1,8 @@
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001B
+  PACKAGE_NAME                   = Ud4pLabPkg
+  PACKAGE_GUID                   = 6D4F23F0-994D-4B10-A1C2-202612260000
+  PACKAGE_VERSION                = 1.0
+
+[Includes]
+  .

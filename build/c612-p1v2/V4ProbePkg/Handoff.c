@@ -61,6 +61,39 @@ STATIC EFI_STATUS FindClock (CONST UINT8 *List, UINTN Bound, CONST UINT8 **Clock
   return EFI_COMPROMISED_DATA;
 }
 
+#if V4_BOARD == 99
+// Record 0 and the separate nine clock words can both be refreshed by DXE.
+// No provider callbacks, mailbox commands or inferred completion status.
+STATIC VOID ReportPath (CONST UINT8 *Data, UINTN Size, BOOLEAN Dxe)
+{
+  CONST CHAR8 *Name = Dxe ? "PROVIDER" : "HOB";
+  UINTN Cap = Dxe ? 0x7870 : 0x1C;
+  UINTN Clk = Dxe ? 0x697C : 0x23D0;
+  CONST UINT8 *P;
+  CONST UINT8 *C;
+
+  if (Size < Cap + 0x7F4 || Size < Clk + 36) {
+    Line ("PATH_%a unavailable=short_mapping", Name);
+    return;
+  }
+  P = Data + Cap;
+  C = Data + Clk;
+  Line ("OC_%a ce28_copy=%u bin_increment=%u flag_6368=%u flag_636A=%u voltage_mask=%08x "
+        "last_64B4=%08x cmd02_slots=%08x,%08x,%08x,%08x",
+        Name, P[0x6B6], P[0x691], P[0x690], P[0x692], Dword (P, 0x714),
+        Dword (P, 0x7DC), Dword (P, 0x724), Dword (P, 0x73C),
+        Dword (P, 0x754), Dword (P, 0x76C));
+  Line ("GEAR_%a cap=%u gear=%u gear_ref=%u gear_scale=%u host=%u host_ref=%u host_scale=%u total=%u aux=%u,%u",
+        Name, P[0x6BC], Dword (C, 0), Dword (C, 4), Dword (C, 8),
+        Dword (C, 12), Dword (C, 20), Dword (C, 16), Dword (C, 24),
+        Dword (C, 28), Dword (C, 32));
+  if (Dxe) {
+    Line ("CLOCK_INPUT_PROVIDER raw_696C=%u raw_6970=%u raw_6974=%u raw_6978=%u",
+          Dword (Data, 0x696C), Dword (Data, 0x6970), Dword (Data, 0x6974), Dword (Data, 0x6978));
+  }
+}
+#endif
+
 STATIC VOID ReportClock (PROBE *Probe, CONST UINT8 *Hob)
 {
   UINT32 Index;
@@ -71,12 +104,13 @@ STATIC VOID ReportClock (PROBE *Probe, CONST UINT8 *Hob)
 
   Line ("HOB F23c bytes=2400 retained=1 rows=%u flags=%08x ramp_bit11=%u stage=%08x ancillary=%08x",
         Rows, Flags, (Flags >> 11) & 1, Dword (Hob, 0x23F4), Dword (Hob, 0x23F8));
-  Line ("HOB clock_flags=%02x reject=%u base_cap=%u gear_cap=%u bins=%u raw_64B4=%08x reset_field=%02x",
+  Line ("HOB clock_flags=%02x reject=%u base_cap=%u gear_cap=%u ce28_copy=%u raw_64B4=%08x reset_field=%02x",
         Hob[0x6C8], Hob[0x6C9], Hob[0x6D7], Hob[0x6D8], Hob[0x6D2],
         Dword (Hob, 0x1C + 0x64B4 - 0x5CD8), Hob[0xDBC]);
   Line ("HOB CPU ratio min=%u max=%u source=%u working=%u",
         Dword (Hob, 0x20), Dword (Hob, 0x24), Dword (Hob, 0x30), Dword (Hob, 0xDD4));
 #if V4_BOARD == 99
+  ReportPath (Hob, 0x2400, FALSE);
   // F23c PEI and DXE copy record 0xA to/from HOB + 0x222C.
   Line ("IDLE_HOB record_A_19D=%02x", Hob[0x222C + 0x19D]);
   Line ("RATIO_HOB raw_6368=%02x raw_6386=%02x raw_63E4=%08x raw_64C4=%08x",
@@ -283,6 +317,7 @@ STATIC VOID Provider (SLOT_SNAPSHOT *Slots)
         Context[0x7F1D], Context[0x7F2B], Context[0x7F2C], Dword (Context, 0x6954), Context[0x6958],
         Dword (Context, 0x695C), Context[0x6960]);
   ReportIdleProvider (Context, Extent);
+  ReportPath (Context, Extent, TRUE);
   CaptureSlots (Slots, Context, Extent, TRUE);
 }
 #endif
@@ -342,8 +377,25 @@ VOID TestHandoff (PROBE *Probe)
   Record[0x6CA] = 3;
   Record[0x728] = 4;
   Record[0x808] = 5;
+  Record[0x6D2] = 1;
+  Record[0x730] = 0x11;
+  Record[0x740] = 36;
+  Record[0x758] = 28;
+  Record[0x770] = 25;
+  Record[0x788] = 19;
+  WriteUnaligned32 ((UINT32 *)(Record + 0x23D0), 10000);
+  WriteUnaligned32 ((UINT32 *)(Record + 0x23D4), 10000);
+  WriteUnaligned32 ((UINT32 *)(Record + 0x23DC), 12500);
+  WriteUnaligned32 ((UINT32 *)(Record + 0x23E4), 10000);
+  WriteUnaligned32 ((UINT32 *)(Record + 0x23E8), 12500);
   {
     STATIC UINT8 MockContext[0xF24C];
+    MockContext[0x7F2C] = 1;
+    MockContext[0x7F01] = 3;
+    WriteUnaligned32 ((UINT32 *)(MockContext + 0x697C), 12500);
+    WriteUnaligned32 ((UINT32 *)(MockContext + 0x6988), 10000);
+    ReportPath (MockContext, 0x8063, TRUE);
+    ReportPath (MockContext, sizeof (MockContext), TRUE);
     MockContext[0xF249] = 6;
     ReportIdleProvider (MockContext, sizeof (MockContext) - 1);
     ReportIdleProvider (MockContext, sizeof (MockContext));

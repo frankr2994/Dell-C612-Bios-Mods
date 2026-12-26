@@ -24,6 +24,7 @@
  UefiApplicationEntryPoint
  UefiLib
  BaseLib
+ SynchronizationLib
  BaseMemoryLib
  IoLib
  PrintLib

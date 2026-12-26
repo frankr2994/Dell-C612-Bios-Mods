@@ -36,6 +36,18 @@ STATIC VOID Pcu (EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *Root, UINT32 Bus, UINT32 Id, P
   if (!EFI_ERROR (RootRead32 (Root, Bus, 30, 3, 0xA0, &Value))) {
     Line ("  PCU 1E.3+A0 raw=%08x", Value);
   }
+#if V4_BOARD == 99
+  if (Id == 0x6FC08086 && Probe->Signature == V4_SIGNATURE) {
+    if (!EFI_ERROR (RootRead32 (Root, Bus, 30, 1, 0, &Value)) && IsGrantleyFunction (Value) &&
+        !EFI_ERROR (RootRead32 (Root, Bus, 30, 1, 0x94, &Value)) && Value != MAX_UINT32) {
+      Line ("  PCU 1E.1+94 reset_cpl=%08x", Value);
+    }
+    if (!EFI_ERROR (RootRead32 (Root, Bus, 16, 7, 0, &Value)) && IsGrantleyFunction (Value) &&
+        !EFI_ERROR (RootRead32 (Root, Bus, 16, 7, 0x68, &Value)) && Value != MAX_UINT32) {
+      Line ("  PCU 10.7+68 scratch=%08x bits_3_2=%u", Value, (Value >> 2) & 3);
+    }
+  }
+#endif
   if (EFI_ERROR (RootRead32 (Root, Bus, 30, 0, 0, &Value)) || !IsGrantleyFunction (Value) ||
       EFI_ERROR (RootRead32 (Root, Bus, 30, 0, 0xE8, &Low)) ||
       EFI_ERROR (RootRead32 (Root, Bus, 30, 0, 0xEC, &High)) ||

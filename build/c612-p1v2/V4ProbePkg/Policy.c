@@ -97,6 +97,8 @@ VOID ReadPolicy (PROBE *Probe)
   // Gigabyte Setup requests and the IntelSetup reporting bytes are distinct.
   Line ("IDLE_SETUP xmp_FB=%u c3_AB=%u c6_AC=%u eist_AE=%u",
         Setup[0xFB], Setup[0xAB], Setup[0xAC], Setup[0xAE]);
+  Line ("IDLE_INTEL monitor_7D=%u form_160E=%u hwpm_177E=%u autonomous_177F=%u",
+        Intel[0x7D], Intel[0x160E], Intel[0x177E], Intel[0x177F]);
   Line ("POLICY F23c turbo=%u cpu_ratio=%u uncore=%u memory_code=%04x power=%u current=%u "
         "turbo3=%u active_cores=%u ht=%u per_core=%u", Setup[0x54], Word (Setup, 0x34),
         Word (Setup, 0x8D), Word (Setup, 0xFC), Word (Setup, 0x92), Word (Setup, 0x94),

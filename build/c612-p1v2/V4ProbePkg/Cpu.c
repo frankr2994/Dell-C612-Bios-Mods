@@ -2,6 +2,9 @@
 #include "Probe.h"
 #include <Protocol/MpService.h>
 #include <Library/IoLib.h>
+#if V4_BOARD == 99
+#include <Library/SynchronizationLib.h>
+#endif
 
 typedef struct {
   UINT16 OffsetLow;
@@ -415,8 +418,16 @@ STATIC UINT64 Rate (UINT64 Delta, UINT32 Ticks)
   return Delta * PM_HZ / Ticks;
 }
 
-enum { Aperf, Mperf, PerfStatus, Request, Reason, Energy, Thermal, WindowSize };
-STATIC CONST UINT32 mWindowIds[WindowSize] = {0xE8, 0xE7, 0x198, 0x199, 0x690, 0x611, 0x19C};
+enum { Aperf, Mperf, PerfStatus, Request, Reason, Energy, Thermal,
+#if V4_BOARD == 99
+       Selector, LowRows, HighRows, PkgPerf,
+#endif
+       WindowSize };
+STATIC CONST UINT32 mWindowIds[WindowSize] = {0xE8, 0xE7, 0x198, 0x199, 0x690, 0x611, 0x19C,
+#if V4_BOARD == 99
+  0x1AC, 0x1AD, 0x1AE, 0x613,
+#endif
+};
 
 typedef struct {
   READING Registers[WindowSize];
@@ -514,6 +525,238 @@ VOID MeasureClocks (PROBE *Probe)
   }
 }
 
+#if V4_BOARD == 99
+// One application processor per physical core. The BSP remains in the blocking
+// MP service, so its sibling represents that core. No AP touches the log.
+#define PCU_POINTS 4
+#define PCU_STEP 130000000ULL  // ~50 ms at the 2697A v4 nominal TSC
+typedef struct {
+  BOOLEAN Selected;
+  UINT32 Core;
+  UINT32 Blocks[PCU_POINTS];
+  UINT64 Result;
+  WINDOW Points[PCU_POINTS];
+  BOOLEAN Done;
+} PCU_WORKER;
+
+STATIC struct {
+  EFI_MP_SERVICES_PROTOCOL *Mp;
+  volatile UINT32 Guard;
+  UINT16 Port;
+  UINT64 Epoch;
+  UINT32 Origin;
+  PCU_WORKER Worker[32];
+} mLoad;
+
+STATIC BOOLEAN PcuPoint (WINDOW *Point, UINT32 N)
+{
+  UINT64 Start = AsmReadTsc ();
+  BOOLEAN Ok;
+  // GuardedReads has one shared chain pointer. Serialize through IDT restoration.
+  while (InterlockedCompareExchange32 (&mLoad.Guard, 0, 1) != 0) {
+    if (AsmReadTsc () - Start > PCU_STEP) {
+      return FALSE;
+    }
+    CpuPause ();
+  }
+#if V4_TEST
+  {
+    BOOLEAN Fault = FALSE;
+    UINTN I;
+    Ok = (BOOLEAN)(GuardedReads (NULL, 0, TRUE, &Fault) && Fault);
+    for (I = 0; I < WindowSize; ++I) {
+      Point->Registers[I].Valid = TRUE;
+    }
+    Point->Timer = (mLoad.Origin + (N+1) * 178977U) & 0xFFFFFF;
+    Point->Tsc = (N+1) * PCU_STEP;
+    Point->Registers[Aperf].Value = N * 155000000ULL;
+    Point->Registers[Mperf].Value = N * PCU_STEP;
+    Point->Registers[Request].Value = 0x2400;
+    Point->Registers[PerfStatus].Value = 0x1F00;
+    Point->Registers[Reason].Value = BIT15 | BIT10;
+    Point->Registers[LowRows].Value = 0x2020202021222424ULL;
+    Point->Registers[HighRows].Value = 0x2020202020202020ULL;
+  }
+#else
+  (VOID)N;
+  Ok = Snapshot (mLoad.Port, Point);
+#endif
+  InterlockedCompareExchange32 (&mLoad.Guard, 1, 0);
+  return Ok;
+}
+
+STATIC VOID EFIAPI PcuWorker (VOID *Argument)
+{
+  UINTN Cpu;
+  UINT32 N, I;
+  UINT64 X;
+  PCU_WORKER *W;
+  (VOID)Argument;
+  if (EFI_ERROR (mLoad.Mp->WhoAmI (mLoad.Mp, &Cpu)) || Cpu >= ARRAY_SIZE (mLoad.Worker)) {
+    return;
+  }
+  W = &mLoad.Worker[Cpu];
+  if (!W->Selected) {
+    return;
+  }
+  X = Cpu + 1;
+  for (N = 0; N < PCU_POINTS; ++N) {
+    do {
+      for (I = 0; I < 2048; ++I) {
+        X = X * 6364136223846793005ULL + 1442695040888963407ULL;
+        X ^= X >> 27;
+      }
+      if (++W->Blocks[N] > 200000) {
+        return;
+      }
+    } while (AsmReadTsc () - mLoad.Epoch < (N+1) * PCU_STEP);
+    if (!PcuPoint (&W->Points[N], N)) {
+      return;
+    }
+  }
+  W->Result = X;
+  W->Done = TRUE;
+}
+
+STATIC UINT32 PcuMask (CONST WINDOW *Point)
+{
+  UINT32 Mask = 0, I;
+  for (I = 0; I < WindowSize; ++I) {
+    if (Point->Registers[I].Valid) {
+      Mask |= 1U << I;
+    }
+  }
+  return Mask;
+}
+
+STATIC UINT32 PcuRatio (CONST WINDOW *A, CONST WINDOW *B)
+{
+  UINT64 Ap = B->Registers[Aperf].Value - A->Registers[Aperf].Value;
+  UINT64 Mp = B->Registers[Mperf].Value - A->Registers[Mperf].Value;
+  UINT64 Tsc = B->Tsc - A->Tsc;
+  if ((PcuMask (A) & PcuMask (B)) != (1U << WindowSize) - 1 ||
+      Tsc < PCU_STEP * 9 / 10 || Tsc > PCU_STEP * 11 / 10 ||
+      Mp < Tsc * 98 / 100 || Mp > Tsc * 102 / 100 || !Ap || Ap > Mp * 4) {
+    return 0;
+  }
+  return (UINT32)((Ap * 26000 + Mp / 2) / Mp);
+}
+
+STATIC VOID ReportPcu (UINTN Count, UINT32 Cores)
+{
+  UINT32 N, Seen, Latest, Earliest, Min, Max, Ratio;
+  UINTN Cpu;
+  for (Cpu = 0; Cpu < Count; ++Cpu) {
+    CONST PCU_WORKER *W = &mLoad.Worker[Cpu];
+    if (!W->Selected) {
+      continue;
+    }
+    Line ("PCU_WORKER cpu=%u core=%u done=%u result=%016lx", (UINT32)Cpu, W->Core, W->Done, W->Result);
+    if (!W->Done) {
+      continue;
+    }
+    for (N = 0; N < PCU_POINTS; ++N) {
+      CONST WINDOW *P = &W->Points[N];
+      CONST READING *R = P->Registers;
+      Line ("PCU_POINT core=%u n=%u valid_mask=%03x t=%u tsc=%lu blocks=%u ap=%lu mp=%lu "
+            "status=%016lx req=%016lx limit=%016lx therm=%016lx energy=%016lx sel=%016lx ad=%016lx ae=%016lx pkgperf=%016lx",
+            W->Core, N, PcuMask (P), (P->Timer - mLoad.Origin) & 0xFFFFFF, P->Tsc, W->Blocks[N],
+            R[Aperf].Value, R[Mperf].Value, R[PerfStatus].Value, R[Request].Value, R[Reason].Value,
+            R[Thermal].Value, R[Energy].Value, R[Selector].Value, R[LowRows].Value, R[HighRows].Value,
+            R[PkgPerf].Value);
+    }
+  }
+  for (N = 1; N < PCU_POINTS; ++N) {
+    Seen = Latest = Max = 0;
+    Earliest = Min = MAX_UINT32;
+    for (Cpu = 0; Cpu < Count; ++Cpu) {
+      CONST PCU_WORKER *W = &mLoad.Worker[Cpu];
+      CONST WINDOW *A = &W->Points[N-1], *B = &W->Points[N];
+      UINT32 First, Last;
+      if (!W->Selected || !W->Done) {
+        continue;
+      }
+      First = (A->Timer - mLoad.Origin) & 0xFFFFFF;
+      Last = (B->Timer - mLoad.Origin) & 0xFFFFFF;
+      Ratio = PcuRatio (A, B);
+      if (!Ratio || Last <= First || Last - First < PM_HZ / 25 || Last - First > PM_HZ / 16 ||
+          Last > PM_HZ || W->Blocks[N] < 2) {
+        continue;
+      }
+      ++Seen;
+      Latest = MAX (Latest, First);
+      Earliest = MIN (Earliest, Last);
+      Min = MIN (Min, Ratio);
+      Max = MAX (Max, Ratio);
+      Line ("PCU_CORE n=%u core=%u busy_ratio_x1000=%u aperf_Hz=%lu",
+            N, W->Core, Ratio, Rate (B->Registers[Aperf].Value - A->Registers[Aperf].Value, Last - First));
+    }
+    if (Seen == Cores && Earliest > Latest + PM_HZ / 25) {
+      Line ("PCU_WINDOW n=%u valid=1 cores=%u overlap_ticks=%u min_x1000=%u max_x1000=%u",
+            N, Cores, Earliest - Latest, Min, Max);
+    } else {
+      Line ("PCU_WINDOW n=%u valid=0 usable=%u expected=%u", N, Seen, Cores);
+    }
+  }
+}
+
+VOID MeasurePcu (PROBE *Probe)
+{
+  EFI_MP_SERVICES_PROTOCOL *Mp;
+  EFI_PROCESSOR_INFORMATION Info;
+  PACKAGE *Pkg = &Probe->Packages[0];
+  UINTN Total, Enabled, Bsp, Cpu;
+  UINT32 Cores, Id;
+  UINT8 Threads[16] = {0};
+  EFI_STATUS Status;
+  ZeroMem (&mLoad, sizeof (mLoad));
+  if (!Probe->Layout || Probe->PackageCount != 1 || Pkg->Signature != V4_SIGNATURE ||
+      !Pkg->PlatformValid || ((Pkg->PlatformInfo >> 8) & 255) != 26 ||
+      Pkg->Disagreements || !Pkg->MicrocodeValid || !Pkg->Microcode ||
+      !Pkg->SelectorValid || !Pkg->TableValid[0] || !Pkg->TableValid[1] ||
+      (!V4_TEST && (!Probe->Native || Probe->PmBase != 0x400)) ||
+      EFI_ERROR (gBS->LocateProtocol (&gEfiMpServiceProtocolGuid, NULL, (VOID **)&Mp)) ||
+      EFI_ERROR (Mp->GetNumberOfProcessors (Mp, &Total, &Enabled)) ||
+      EFI_ERROR (Mp->WhoAmI (Mp, &Bsp)) || Bsp >= Total ||
+      Enabled != Total || Total != Pkg->Processors || Total != 2 * Pkg->Cores ||
+      Total > ARRAY_SIZE (mLoad.Worker) || !Total) {
+    Line ("PCU_LOAD skipped=platform_or_topology");
+    return;
+  }
+  Cores = Pkg->Cores;
+  for (Cpu = 0; Cpu < Total; ++Cpu) {
+    if (EFI_ERROR (Mp->GetProcessorInfo (Mp, Cpu, &Info)) ||
+        Info.Location.Package != Pkg->Id || Info.Location.Core >= Cores ||
+        Info.Location.Thread > 1 || (Cpu == Bsp && Info.Location.Thread != 0)) {
+      Line ("PCU_LOAD skipped=unexpected_topology");
+      return;
+    }
+    Id = Info.Location.Core;
+    Threads[Id] |= (UINT8)(1U << Info.Location.Thread);
+    mLoad.Worker[Cpu].Core = Id;
+    mLoad.Worker[Cpu].Selected = (BOOLEAN)(Info.Location.Thread == 1);
+  }
+  for (Id = 0; Id < Cores; ++Id) {
+    if (Threads[Id] != 3) {
+      Line ("PCU_LOAD skipped=incomplete_smt_pairs");
+      return;
+    }
+  }
+  Line ("PCU_LOAD cores=%u fixture=%u step_tsc=%lu", Cores, V4_TEST, PCU_STEP);
+  Checkpoint ();
+  mLoad.Mp = Mp;
+  mLoad.Port = Probe->PmBase + 8;
+  mLoad.Origin = V4_TEST ? 0xFFF000U : (IoRead32 (mLoad.Port) & 0xFFFFFF);
+  mLoad.Epoch = AsmReadTsc ();
+  Status = Mp->StartupAllAPs (Mp, PcuWorker, FALSE, NULL, 2000000, NULL, NULL);
+  if (EFI_ERROR (Status)) {
+    Line ("PCU_LOAD failed=%r", Status);
+    return;
+  }
+  ReportPcu (Total, Cores);
+}
+#endif
+
 #if V4_TEST
 VOID TestClocks (VOID)
 {
@@ -536,5 +779,18 @@ VOID TestClocks (VOID)
   ReportWindow (&Start, &End, 26, 20);
   End.Timer = Start.Timer;
   ReportWindow (&Start, &End, 26, 20);
+#if V4_BOARD == 99
+  for (Index = 0; Index < WindowSize; ++Index) {
+    Start.Registers[Index].Valid = End.Registers[Index].Valid = TRUE;
+  }
+  End.Tsc = End.Registers[Mperf].Value = PCU_STEP;
+  End.Registers[Aperf].Value = 160000000;
+  Line ("FIXTURE PCU valid_ratio=%u", PcuRatio (&Start, &End));
+  End.Registers[Reason].Valid = FALSE;
+  Line ("FIXTURE PCU reject_missing_limit=%u", PcuRatio (&Start, &End) == 0);
+  End.Registers[Reason].Valid = TRUE;
+  End.Registers[Mperf].Value /= 2;
+  Line ("FIXTURE PCU reject_partial_load=%u", PcuRatio (&Start, &End) == 0);
+#endif
 }
 #endif

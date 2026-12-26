@@ -4,7 +4,7 @@
 
 **No all-core unlock demonstrated.** At 100 MHz BCLK, the board stored a 32× request for 6–16 active cores. The preboot measurements and the Windows 16-worker runs stayed near 3.10 GHz. A 30× request for 16 active cores did reduce the measured preboot ratio to 30×.
 
-**Latest result** — [V4P-010](#v4p-010) (`V4TurboProbe 1.2`) captured matching HOB and DXE slot tables with `flags=1A`, `branch=01`, `marker=01` and zero nonzero working overrides across all 24 slots, ruling out a hidden 31× indexed override in F23c's post-selector mailbox path. The [next step](#next-test) resets C6/C7 to Auto, optionally baselines read-only `MSR 0x150` mailbox status codes on stock F23c, and prepares Step 4 (rev-0 microcode on `M_BIOS` with stock F23c kept on `B_BIOS`).
+**Latest result** — [Three one-worker trials](ud4p-f23c-turbo-controls.md) also measured 3.10 GHz. F23c has an independent autonomous C-state control. The CPU advertises the capability and all seven UEFI captures show conversion off. The 30× downward control is complete at 3.00 GHz.
 
 This is the chronological record for branch `experiment/broadwell-v4-tbu`. It covers the earlier clock work, the direct selector tests and the idle-state investigation. Each entry records what changed, what the hardware showed and why the next test followed. The [experiment plan](broadwell-v4-tbu-experiment-plan.md) tracks proposed work. The [measurement tables](broadwell-v4-tbu-ud4p-findings.md) and [F23c code trace](ud4p-f23c-ratio-and-idle-trace.md) contain the supporting detail.
 
@@ -150,7 +150,61 @@ A follow-up check of `GenericComponentPeiEntry` (`189C3–189D7`) showed that ca
 
 **Decision** — Rule out a hidden 31× indexed override in F23c's post-selector mailbox path. A subsequent offline [`BIOS_RESET_CPL` ordering trace](ud4p-f23c-ratio-and-idle-trace.md#microcode-and-bios_reset_cpl-ordering) also confirmed that stock F23c already invokes `GenericComponentPeiEntry 0x19BA2` (via `UncoreInitPeim 0x2DD1B → 0x1B752` synchronous `NotifyPpi` on `gPchResetPpiGuid`) **before `RST_CPL1` (bit 1), `RST_CPL2` (bit 2), or DXE `RST_CPL3`/`RST_CPL4` (bits 3–4)** are ever set, ruling out late `BIOS_RESET_CPL` timing as the blocker. Proceed to stock `V4MailboxProbe 1.0` (`V4M-000.TXT`) and Step 4 (rev-0 microcode test).
 
+## December 26 — Windows worker sweep and autonomous C-state trace
+
+**11:50 and 11:58 local** — `Measure-Ud4p.ps1` ran 1–6 and 16 workers (`windows-20261226-115014`), then repeated the single-worker run twice with C1/C2 and MONITOR reporting (`windows-20261226-115836`). The exploratory sweep tested whether the higher factory ratios would appear at lighter loads. All means stayed within 0.2 MHz of 3100 MHz. The repeats reproduced the flat result and showed no reported C2/C3 time. All workers exited normally. No firmware, voltage, MSR or power-plan changes were made.
+
+## December 26 — ThrottleStop 9.7.3 live MSR and limit characterization
+
+**14:09–14:22 local** — Used ThrottleStop 9.7.3 (`ThrottleStop.sys`, VBS off, Windows High performance, microcode `0x0B000038`, stock F23c boot from `V4P-010` with the 32× BIOS profile and `uncore=20`) to inspect live hardware MSRs and test runtime ceilings alongside `Measure-Ud4p.ps1` (`windows-20261226-141053`), TS Bench (20 threads) and a 32-thread scalar + 256-bit AVX2 FMA test (`Logs/2026-12-26.txt`, kept local per `.gitignore`).
+
+### Hardware baseline readback
+
+- **FIVR / OC Mailbox (`MSR 0x150`)** — Reported `Not Available` / `Locked` with `Turbo Overclocking: +0` and `Unlock Adjustable Voltage` disabled under `0x0B000038`.
+- **Turbo ratio limits (`MSR 0x1AD`)** — `Ratios` read `36, 36, 34, 33, 32, 32, 32, 32` while the hardware `Turbo` ceiling column showed `36, 36, 34, 33, 32, 31, 31, 31`; `Non Turbo Ratio Lock` (`MSR 0x194[20]`) was clear. Writing `36` across rows 1–8 via FIVR `Apply` was accepted in `Ratios` without changing the `Turbo` ceiling or delivered clock (`31.00×`).
+- **Power & current limits (`MSR 0x610` / `PP0`)** — `PL1 = 3408 W`, `PL2 = 4090 W`, `Time = 40`, `PP0 Current = 1000 A`, `PP0 Power = 4090 W`, `Lock` (`0x610[63]`) clear, matching `V4P-005` (`0x005FFFD0005EEA82`).
+- **Hardware C-state residency** — ThrottleStop's `C States` window showed `0.0%` Core C3/C6/C7 and `0.0%` Package C2/C3/C6/C7 at `2.2%` idle `C0%`, directly confirming with hardware residency counters that all 16 cores remain active for turbo arbitration on stock F23c with eight RDIMMs.
+- **Uncore ceiling (`MSR 0x620`)** — Live `Cache Ratio` started at `20×` (`Min/Max = 20/20`, matching `V4P-005`/`V4P-010` `0x1414`). Raising `Max` to `28` immediately lifted live hardware `Cache Ratio` to `28×` (2.80 GHz); requests above `28` reverted to `28` on Apply, establishing `28×` as the fused/enforced uncore ceiling under `0x0B000038`.
+
+### Load and limit-flag measurements
+
+| Workload (`2026-12-26.txt`) | Active LPs / Avg `C0%` | PerfMon Avg MHz | TS Avg FID | TS VID (V) | TS Power Avg / Max (W) | TS Max Temp (°C) | Throttle Log Flags |
+|---|---|---:|---:|---:|---:|---:|---|
+| Idle (`Uncore 20×`, `14:09:20–14:10:48`) | `2.8%` | — | `28.38` | `1.0488` | `38.2 / 49.1` | `21` | none |
+| `Measure-Ud4p` 1C (`14:10:58–14:11:07`) | 1 / `6.1%` | `3100.00` | `31.01` | `1.0486` | `48.1 / 66.3` | `23` | none |
+| `Measure-Ud4p` 2C (`14:11:11–14:11:20`) | 2 / `9.1%` | `3100.00` | `31.01` | `1.0486` | `49.7 / 61.2` | `23` | none |
+| `Measure-Ud4p` 5C (`14:11:23–14:11:32`) | 5 / `19.0%` | `3100.00` | `31.03` | `1.0486` | `56.1 / 80.1` | `24` | none |
+| `Measure-Ud4p` 16C (`14:11:35–14:11:44`) | 16 / `50.7%` | `3099.02` | `31.00` | `1.0486` | `76.5 / 78.8` | `25` | none |
+| TS Bench 20T (`14:14:50–14:15:50`) | 20 / `66–95.8%` | — | `31.00` | `1.0486` | `118.4 / 124.5` | `34` | none |
+| 32T Scalar Int (`14:21:22–14:21:33`, Uncore `28×`) | 32 / `99.0%` | `3099.1` | `31.00` | `1.0486` | `97.7 / 102.9` | `29` | none |
+| 32T AVX2 FMA (`14:21:38–14:21:49`, Uncore `28×`) | 32 / `99.0%` | `2899.8` | `29.00` | `0.9999` | `96.9 / 104.1` | `29` | none |
+
+- **AVX2 bin** — 32-thread 256-bit `vfmadd231pd` immediately stepped frequency and VID from `31.00× @ 1.0486 V` to `29.00× @ 0.9999 V` (`-2` bins) at `97 W` and `29 °C`, confirming Broadwell-EP's hardware AVX2 all-core ratio table independently of power or thermal limits.
+- **`Limit Reasons` (`MSR 0x690`) decode** — Across idle and load, thermal, PROCHOT, power budget (`PBM`), PCS, VR thermal, EDP current and `MULTI TURBO` (bit 10/26) stayed dark. Static inspection of `ThrottleStop.exe` (`0x419320–0x419485` and `0x41ACE0–0x41AE65`) verified the four lit `CORE` bars correspond to three `MSR 0x690` bits from SDM Vol. 4 Table 2-36: `MAX TURBO` (`0x061B`, yellow) = bit 14/30 (`Core Max N-Core Turbo Frequency Limiting Log`); `CORE P1` (`0x060B`, yellow) = bit 13/29 (`Core Frequency P1 Log`); the unlabeled yellow bar (`0x06D1`) duplicates bit 14/30 (`TVB`/`EFFICIENCY` control painted unconditionally by `OnCtlColor` without a Broadwell-EP label); and the unlabeled solid red bar (`0x06D5`) = bit 15/31 (`Core Frequency Limiting Status`, active whenever delivered clock is below the OS `36×` P0 request, matching UEFI `MSR 0x690 = 0x80008000`).
+
+**Decision** — Power (`3408 W`), current (`1000 A`), thermals (`<=34 °C` vs. `93 °C` PROCHOT) and Windows FIVR (`Locked` under `0x0B000038`) are ruled out as causes of the `31×` cap. All runtime changes in ThrottleStop were non-persistent (`OK - Do not save voltages`). Return BIOS Uncore Ratio (`20×`) to Auto to recover the `28×` uncore ceiling cleanly, and proceed with the stock-firmware reduced-core controls in [ud4p-f23c-turbo-controls.md](ud4p-f23c-turbo-controls.md).
+
+## December 26 — F23f Full-Boat Lab & Control image build, native PCIe Bifurcation BIOS menu, and live M_BIOS flash
+
+**15:03–16:31 local** — Built and offline-verified [c612-p1v10](../../build/c612-p1v10/README.md) on community base `X99UD4PMod.F23f` (SHA-256 `4793c4cf...`, carrying `ReBarDxe`, `NvStrapsReBar`, ME `9.1.40.1000`, and `0x406F1` rev `0x0B000041`):
+- **Control image** (`runs/X99UD4P-F23f-PeiProbe.bin`, SHA-256 `40342869e9e7786cecf85620ceb25f06f3e7d9faac1b433187f9f08d508b43dc`): base `F23f` + `V4PeiProbe` XIP PEIM in `FV_BB` `APRIORI` #12 (`0xFFD43EE4`).
+- **Full-Boat Lab image (6 pillars)** (`runs/X99UD4P-F23f-FullLab.bin`, SHA-256 `477bd0db5c09b2ee94c3a99602138c893f42c90b450ee6ca780b7ab6311ce7ca`): combines (1) FIT/PEI `0x406F1` removal & compaction (`C_V=1`, `cksum=0xD9`, `0x0B000041` relocated to DXE RAW FFS `5A4F6F10`), (2) `V4PeiProbe` XIP PEIM (`0xFFD43EE4`), (3) `PlatformCpuPolicy` RDIMM C-state patch (`RVA 0x081B..0x08A8`, preserving explicit `Enabled` while keeping `Auto` disabled for RDIMMs), (4) length-preserving IFR visibility unlocks in `Setup` (M.I.T. Gear Ratio / Host-PCIe Clock / Spread Spectrum) and `Platform` (`Form 0x0385` Autonomous C-State), (5) Capstone-audited `UD4PModDxe` (`F9` ReadyToBoot Lab Menu, NVRAM-persistent Microcode ON/OFF toggle defaulting to ON `0x0B000041` late-load across all LPs, rev-0 `0x1AC[63]` / `0x620` / `0xE2` test hooks, 2-failure Safe Mode watchdog, Red Rev-0 OS-boot safety gate, and FAT32 USB report exporter), and (6) a native UEFI HII Setup submenu (**`Peripherals` → `PCIe Slot Bifurcation & Status`**) discovered via Gigabyte's `AMITSE` `DynamicPageCount` engine (`ClassGuid = EFI_HII_PLATFORM_SETUP_FORMSET_GUID`) with live CPU0 PCIe root-port / NVMe Identify / `ComponentName2` slot scanning, direct `IntelSetup[0x0535/0x0531/0x0539]` bifurcation dropdowns (`PCIE_1/4`, `PCIE_2`, `PCIE_3`), and baked `PCIE_3 = x4x4` (`0x00`) default in `NVAR StdDefaults` (`0x200BF7`) and `Platform` IFR (`Q 0x0219`).
+- **Offline & QEMU verification passed:** Capstone audited `UD4PModDxe.efi` (`56,832 B`: 1 `RDMSR`, 1 OCMB-read `WRMSR`, 1 allowlisted-lab `WRMSR`, 0 `OUT`). `UEFIExtract NE A76` confirmed 0 new warnings vs. base `F23f`, `0x406F1` isolated strictly in `5A4F6F10`, balanced IFRs, valid PE checksums, and untouched Descriptor/ME/NVRAM (except `0x200BF7`)/MPDT/`0xFFD000` Startup AP/VTF. Live QEMU Q35 verification passed Read-Only PFLASH XIP PEI on both images and x64 OVMF DXE boots (default `0x0B000041` late-load, live NVMe Admin Identify on simulated `00:03.0`, HII `ExtractConfig` → `RouteConfig` → `0x17CD`-byte `IntelSetup` round-trip with 0 collateral changes across 6,090 other bytes, NVRAM persistence across reboot, Red Rev-0 Safety Gate live `[L]` load, production non-`0x406F1` skip, and USB `UD4PLAB-000.TXT` export).
+
+**17:45–18:06 local — Live `M_BIOS` Q-Flash & Dual U.2 NVMe Bring-Up:**
+- Flashed `H:\F23FLAB.BIN` (`X99UD4P-F23f-FullLab.bin`, SHA-256 `477BD0DB...`) to `M_BIOS` via Gigabyte Q-Flash (keeping stock `X99UD4P.23c` staged as `H:\GIGABYTE.bin` for Q-Flash Plus recovery).
+- **Operational finding (`Storage Boot Option Control`):** After Q-Flash + `Load Optimized Defaults`, `Storage Boot Option Control` reset to factory default **`Legacy Only`** (whereas the working F23c `BIOSData.txt` baseline had **`UEFI Only`**). With `Legacy Only`, the dual Intel DC P4510 (`SSDPE2KX020T8`) U.2 drives on `PCIE_3` (`x4x4`) caused POST to hang on the Gigabyte splash screen due to Legacy Option ROM / `NvmeInt13` handling; pulling the U.2 drives allowed Setup/OS boot and confirmed `PCIE_3` was already `x4x4`. Switching **`BIOS Features` → `Storage Boot Option Control = UEFI Only`** resolved the splash hang immediately.
+- **Live Windows 11 verification on `F23FLAB.BIN`:**
+  - `Win32_BIOS`: `SMBIOSBIOSVersion = F23f`, `ReleaseDate = 6/24/2026`.
+  - Registry `CentralProcessor\0`: **`Previous Update Revision = 0x0B000041`**, **`Update Revision = 0x0B000041`** — proving FIT/PEI booted the `0x406F1` E5-2697A v4 at rev `0` cleanly and `UD4PModDxe` verified and late-loaded `0x0B000041` prior to OS handoff (superseding Windows' `0x0B000038`).
+  - `Get-Disk`: All drives online — `LITEON EPX-KW960` (`C:` boot, `PCIE_2`), both `INTEL SSDPE2KX020T8` (`1863 GiB` each, `PCIE_3` `x4x4`), and `MassStorage` (`5586 GiB` Storage Spaces).
+- **Next step:** Capture `H:\UD4PLAB-000.TXT` via the `F9` Lab Menu (`[E]`) to inspect live **Pre-`RST_CPL1` `RDMSR 0x61E`**, **DXE Rev-0**, and **DXE Post-`0x0B000041`** diffs, then proceed with controlled experiments (RDIMM C6/C7 + `Pkg C-Limit = C0/C1`, Uncore `28×`, rev-0 UEFI diagnostics, and M.I.T. Gear Ratio / BCLK testing).
+
 ## Next test
+
+With three physical cores enabled and busy, check whether changing only row 3 produces 34→35→34 at 100 MHz. See the [predictions, firmware offsets, two-core control and review of DeepSweep and PeiProbe](ud4p-f23c-turbo-controls.md). The earlier Step 4 proposal below is preserved for context. The review corrects its erratum reference and explains why unchanged behavior cannot identify a fuse.
+
+## Earlier Step 4 proposal (deferred)
 
 1. **Housekeeping (stock F23c)** — Return Uncore Ratio (`20×` in `V4P-010`) and C6/C7 State Support (`Enabled` in `V4P-009/010`) in BIOS Setup back to Auto so the baseline configuration is clean before modifying `M_BIOS`.
 2. **Stock control (no flash) — read-only `MSR 0x150` mailbox baseline** — Boot [V4MailboxProbe 1.0](../../build/c612-p1v6/README.md) (`30,208` bytes, SHA-256 `3b410597524c1c31bc38538ad73e37549c5cae69735e51c45e269ae68d94652e`; Capstone-audited for 1 `RDMSR`, 1 allowlisted `MSR 0x150` `WRMSR`, no `OUT`; 5/5 Q35/OVMF checks passed). Issues only read opcodes `0x01` (domains 0–3), `0x10` (domains 0, 2) and `0x1C` (param 0) under stock `0x0B00002E` to record exact PCU completion status bytes (`0x150[39:32]`) and data words (`V4M-###.TXT`) before comparing against rev 0.

@@ -1,0 +1,46 @@
+[Defines]
+ INF_VERSION = 0x0001001B
+ BASE_NAME = V4DeepSweep
+ FILE_GUID = 71f3b80c-5e2a-4d99-a611-28c4e09b75d3
+ MODULE_TYPE = UEFI_APPLICATION
+ VERSION_STRING = 1.0
+ ENTRY_POINT = UefiMain
+
+[Sources]
+ Main.c
+ Sweep.c
+ Platform.c
+ Handoff.c
+ Idt.c
+ Probe.h
+ PeiProbeHob.h
+ Guard.nasm
+
+[Packages]
+ MdePkg/MdePkg.dec
+
+[LibraryClasses]
+ UefiApplicationEntryPoint
+ UefiLib
+ BaseLib
+ BaseMemoryLib
+ IoLib
+ PrintLib
+ UefiBootServicesTableLib
+ UefiRuntimeServicesTableLib
+ MemoryAllocationLib
+ DevicePathLib
+
+[Guids]
+ gEfiHobListGuid
+
+[Protocols]
+ gEfiLoadedImageProtocolGuid
+ gEfiSimpleFileSystemProtocolGuid
+ gEfiDevicePathProtocolGuid
+ gEfiBlockIoProtocolGuid
+ gEfiSmbiosProtocolGuid
+ gEfiMpServiceProtocolGuid
+ gEfiShellParametersProtocolGuid
+ gEfiPciRootBridgeIoProtocolGuid
+ gEfiSmbusHcProtocolGuid

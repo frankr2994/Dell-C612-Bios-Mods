@@ -84,9 +84,9 @@ def check_slots(log):
 
 
 def boot(board, mode):
-    fixture = mode in ("fixture", "bad-size")
+    fixture = mode in ("fixture", "bad-size", "pcu")
     sockets = 2 if board == "t7810" else 1
-    cores, threads = (16, 2) if mode == "full" else (2, 1)
+    cores, threads = (16, 2) if mode in ("full", "pcu") else (2, 1)
     cpus = sockets * cores * threads
     exe = HERE / "bin" / board / "EFI/BOOT/BOOTX64.EFI"
     if fixture:
@@ -124,7 +124,7 @@ def boot(board, mode):
     with (out / "qemu.txt").open("wb") as stream:
         proc = subprocess.Popen(command, cwd=out, stdin=subprocess.PIPE, stdout=stream, stderr=stream)
         try:
-            for _ in range(180 if mode == "full" else 80):
+            for _ in range(180 if mode in ("full", "pcu") else 80):
                 time.sleep(0.5)
                 if proc.poll() is not None:
                     raise RuntimeError(f"QEMU terminated. See {out / 'qemu.txt'}")
@@ -145,7 +145,7 @@ def boot(board, mode):
         report = fs.readbytes("V4P-001.TXT")
     (out / "V4P-001.TXT").write_bytes(report)
     log = report.decode("ascii")
-    version = "1.2" if board == "ud4p" else "1"
+    version = "1.3" if board == "ud4p" else "1"
     assert log.startswith(f"V4TURBOPROBE version={version} board={board} fixture={int(fixture)} file=V4P-001.TXT")
     if not fixture or board != "ud4p":
         assert "SLOTS_" not in log and "SLOT_" not in log
@@ -179,6 +179,14 @@ def boot(board, mode):
         assert "aperf_over_fixed_Hz=99999860" in log
         if board == "ud4p":
             check_slots(log)
+            assert "OC_HOB ce28_copy=1 bin_increment=0 flag_6368=2 flag_636A=0 voltage_mask=00000011" in log
+            assert "cmd02_slots=00000024,0000001C,00000019,00000013" in log
+            assert "PATH_PROVIDER unavailable=short_mapping" in log
+            assert "OC_PROVIDER ce28_copy=0 bin_increment=3" in log
+            assert "GEAR_HOB cap=0 gear=10000 gear_ref=10000 gear_scale=0 host=12500 host_ref=10000" in log
+            assert "GEAR_PROVIDER cap=1 gear=12500" in log
+            assert "FIXTURE PCU valid_ratio=32000" in log
+            assert "FIXTURE PCU reject_missing_limit=1" in log and "FIXTURE PCU reject_partial_load=1" in log
             assert "IDLE_HOB record_A_19D=01" in log
             assert "RATIO_HOB raw_6368=02 raw_6386=03 raw_63E4=00000004 raw_64C4=00000005" in log
             assert "IDLE_PROVIDER unavailable=short_mapping" in log
@@ -188,7 +196,14 @@ def boot(board, mode):
             assert "ICC clock=1 current Hz=100000000 divider=0 ratio=5:5" in log
             assert "ICC clock=1 boot Hz=125040000 divider=1 ratio=5:4" in log
             assert "ICC clock=1 default Hz=100000000 divider=0 ratio=5:5" in log
-    if mode != "fixture":
+    if mode == "pcu":
+        assert "PCU_LOAD cores=16 fixture=1" in log
+        assert log.count("PCU_POINT core=") == 64
+        assert log.count("valid_mask=7FF") == 64
+        assert log.count("min_x1000=31000 max_x1000=31000") == 3
+    else:
+        assert "PCU_POINT core=" not in log
+    if mode not in ("fixture", "pcu"):
         assert "POLICY skipped" in log and "RATIO count=" not in log
         assert "IDLE_SETUP" not in log
         if mode == "bad-size":
@@ -210,10 +225,12 @@ def boot(board, mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=["ud4p", "t5810", "t7810"], required=True)
-    parser.add_argument("--mode", choices=["real", "fixture", "bad-size", "full", "all"], default="all")
+    parser.add_argument("--mode", choices=["real", "fixture", "bad-size", "full", "pcu", "all"], default="all")
     options = parser.parse_args()
     modes = ["real", "fixture", "bad-size"]
     if options.board == "ud4p":
-        modes.append("full")
+        modes.extend(["full", "pcu"])
+    elif options.mode == "pcu":
+        parser.error("PCU fixture requires --board ud4p")
     for mode in (modes if options.mode == "all" else [options.mode]):
         boot(options.board, mode)

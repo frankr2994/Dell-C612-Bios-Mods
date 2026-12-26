@@ -230,7 +230,7 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
   UINTN Index;
 
 #if V4_BOARD == 99
-  Print (L"V4TurboProbe v1.2  UD4P  |  read-only ratio slots and idle policy\r\n");
+  Print (L"V4TurboProbe v1.3  UD4P  |  PCU and gear capture, brief scalar load\r\n");
 #else
   Print (L"V4TurboProbe v1  %a  |  read-only UEFI capture\r\n", BUILD_NAME);
 #endif
@@ -241,7 +241,7 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
   }
   Print (L"Recording %s ...\r\n", mName);
 #if V4_BOARD == 99
-  Line ("V4TURBOPROBE version=1.2 board=%a fixture=%u file=%s", BUILD_NAME, V4_TEST, mName);
+  Line ("V4TURBOPROBE version=1.3 board=%a fixture=%u file=%s", BUILD_NAME, V4_TEST, mName);
 #else
   Line ("V4TURBOPROBE version=1 board=%a fixture=%u file=%s", BUILD_NAME, V4_TEST, mName);
 #endif
@@ -271,6 +271,12 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
     ProbeHandoff (Probe);
     MeasureClocks (Probe);
     Checkpoint ();
+#if V4_BOARD == 99
+    if (!EFI_ERROR (mResult)) {
+      MeasurePcu (Probe);
+      Checkpoint ();
+    }
+#endif
     ProbeIcc (Probe);
   } else {
     Line ("Platform-specific IO skipped");
@@ -280,6 +286,7 @@ EFI_STATUS EFIAPI UefiMain (EFI_HANDLE Image, EFI_SYSTEM_TABLE *SystemTable)
   TestHandoff (Probe);
   TestClocks ();
 #if V4_BOARD == 99
+  MeasurePcu (Probe);
   TestIcc ();
 #endif
 #endif

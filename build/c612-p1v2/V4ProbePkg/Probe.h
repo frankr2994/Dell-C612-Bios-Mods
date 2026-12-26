@@ -80,6 +80,9 @@ VOID ReadPolicy (PROBE *Probe);
 VOID ProbeCpus (PROBE *Probe);
 VOID ProbePlatform (PROBE *Probe);
 VOID MeasureClocks (PROBE *Probe);
+#if V4_BOARD == 99
+VOID MeasurePcu (PROBE *Probe);
+#endif
 VOID ProbeHandoff (PROBE *Probe);
 VOID ProbeIcc (PROBE *Probe);
 BOOLEAN RatioForCount (CONST PACKAGE *Package, UINTN Count, UINT8 *Ratio);
