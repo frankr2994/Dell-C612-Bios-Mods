@@ -137,6 +137,46 @@ typedef struct {
 } UD4P_UCODE_STATUS;
 
 typedef struct {
+  BOOLEAN  Valid;
+  BOOLEAN  CpuIo2Ok;
+  BOOLEAN  IccFound;
+  BOOLEAN  WdtFound;
+  BOOLEAN  WdtWasEnabled;
+  BOOLEAN  WdtExpired;
+  BOOLEAN  WdtDisarmedByDxe;
+  BOOLEAN  LiveMeiPresent;
+  BOOLEAN  SetupOk;
+  UINT16   PmBase;
+  UINT16   LiveBclkX10;
+  UINT8    CmosRaw[12];
+  UINT8    CmosArmLo;
+  UINT8    CmosArmHi;
+  UINT8    CmosStatus;
+  UINT8    CmosShdw1;
+  UINT32   CmosPostHfs;
+  UINT16   CmosStage0BclkX10;
+  UINT16   CmosStage1BclkX10;
+  UINT32   LiveMeiHfs;
+  UINT32   LiveMeiHgs;
+  UINT32   LiveMeiShdw1;
+  UINT32   IccUseMask;
+  UINT32   IccUseSt;
+  UINT32   CurFreqHz;
+  UINT32   CurDmiRatio;
+  UINT32   CurSt;
+  UINT32   BootFreqHz;
+  UINT32   BootDmiRatio;
+  UINT32   BootSt;
+  UINT32   DefFreqHz;
+  UINT32   DefDmiRatio;
+  UINT32   DefSt;
+  UINT16   SetupCpuRatio;
+  UINT16   SetupUncoreRatio;
+  UINT16   SetupMemMult;
+  UINT8    SetupTurboMode;
+} UD4P_STRAP_TELEM;
+
+typedef struct {
   BOOLEAN            GuardSelfTestOk;
   BOOLEAN            Is406F1;
   BOOLEAN            IsGrantley;
@@ -157,6 +197,7 @@ typedef struct {
   UD4P_UNCORE_TEST   UncoreTest;
   UD4P_E2_TEST       E2Test;
   UD4P_UCODE_STATUS  Ucode;
+  UD4P_STRAP_TELEM   Strap;
 
   CHAR8              LastUsbFile[32];
   CHAR8              LastMessage[96];
@@ -215,6 +256,13 @@ typedef struct {
   UD4P_PORT_INFO P1[2];
   CHAR8          PchSummary[112];
 } UD4P_SLOT_SUMMARY;
+
+/* StrapCtrl.c */
+VOID         Ud4pStrapRefresh (IN OUT UD4P_LAB_CTX *Ctx);
+EFI_STATUS   Ud4pStrapTriggerOneShot125 (IN OUT UD4P_LAB_CTX *Ctx);
+EFI_STATUS   Ud4pStrapClearAndRestore (IN OUT UD4P_LAB_CTX *Ctx);
+CONST CHAR8 *Ud4pStrapStatusName (IN UINT8 St);
+CONST CHAR8 *Ud4pDmiRatioName (IN UINT32 Ratio);
 
 /* LabUi.c */
 VOID       Ud4pConfigSetDefaults (OUT UD4P_LAB_CONFIG *Cfg);

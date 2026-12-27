@@ -14,6 +14,7 @@
   BifurcVfr.vfr
   Guard.nasm
   HwCore.c
+  StrapCtrl.c
   BifurcHii.c
   LabUi.c
   DriverMain.c
@@ -53,6 +54,7 @@
   gEfiHiiDatabaseProtocolGuid
   gEfiHiiStringProtocolGuid
   gEfiPciRootBridgeIoProtocolGuid
+  gEfiCpuIo2ProtocolGuid
   gEfiPciIoProtocolGuid
   gEfiPciEnumerationCompleteProtocolGuid
   gEfiNvmExpressPassThruProtocolGuid

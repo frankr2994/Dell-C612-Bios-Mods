@@ -100,8 +100,9 @@ OnReadyToBoot (
     mWatchdogArmed = FALSE;
   }
 
-  /* Refresh live PCIe slot & NVMe detections once BDS ConnectAll has run */
+  /* Refresh live PCIe slot & NVMe detections + Strap/ICC/CMOS telemetry once BDS ConnectAll has run */
   Ud4pBifurcRefreshStrings ();
+  Ud4pStrapRefresh (&gUd4pCtx);
 
   if (gUd4pCtx.Config.AutoExportUsb != 0U) {
     Ud4pExportUsbReport (&gUd4pCtx);
@@ -119,6 +120,14 @@ OnReadyToBoot (
            gUd4pCtx.Ucode.StatusText,
            (P61E != NULL) ? (P61E->Valid ? "VALID" : "#GP") : "N/A",
            gUd4pCtx.Config.BannerSeconds);
+    if (gUd4pCtx.Strap.CmosStatus != 0U) {
+      Print (L"[UD4P Strap Result] st=%02X(%a) St0=%u.%u St1=%u.%u Live=%u.%u MHz postHFS=%08X shdw=%02X\r\n",
+             gUd4pCtx.Strap.CmosStatus, Ud4pStrapStatusName (gUd4pCtx.Strap.CmosStatus),
+             gUd4pCtx.Strap.CmosStage0BclkX10 / 10U, gUd4pCtx.Strap.CmosStage0BclkX10 % 10U,
+             gUd4pCtx.Strap.CmosStage1BclkX10 / 10U, gUd4pCtx.Strap.CmosStage1BclkX10 % 10U,
+             gUd4pCtx.Strap.LiveBclkX10 / 10U, gUd4pCtx.Strap.LiveBclkX10 % 10U,
+             gUd4pCtx.Strap.CmosPostHfs, gUd4pCtx.Strap.CmosShdw1);
+    }
     gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
 
     WaitTicks = (UINTN)gUd4pCtx.Config.BannerSeconds * 20U; /* 50 ms ticks */
@@ -173,6 +182,7 @@ Ud4pModDxeEntry (
 
   Ud4pConfigLoad (&gUd4pCtx.Config, &gUd4pCtx.ConfigFromNvram);
   DecodePeiHob (&gUd4pCtx);
+  Ud4pStrapRefresh (&gUd4pCtx);
 
   /* Identify host CPU */
 #if UD4P_FIXTURE

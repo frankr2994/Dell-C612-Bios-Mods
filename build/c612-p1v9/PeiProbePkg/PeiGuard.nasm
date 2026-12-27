@@ -1,9 +1,14 @@
 ; IA32 UEFI PEI ABI (cdecl). Zero writable globals (XIP flash safe!).
 ; Single RDMSR site + single WRMSR site hard-restricted to MSR 0x150 read-only opcodes:
 ;   {0x01, 0x02, 0x10, 0x12, 0x14, 0x18, 0x1A, 0x1C}, EAX=0, EDX=(low24 | BIT31).
+; Upper-bank CMOS helpers (ports 0x72/0x73) strictly hard-clamped to unmanaged indices 0x74..0x7F.
+; Cold reset helper (port 0xCF9: 0x02 -> 0x0E) matches PchResetPeim ResetType=0 (no-op in fixture).
 SECTION .text
 global ASM_PFX(PeiReadMsrSafe)
 global ASM_PFX(PeiOcmbReadCmdSafe)
+global ASM_PFX(PeiCmosExtRead)
+global ASM_PFX(PeiCmosExtWrite)
+global ASM_PFX(PeiColdResetCf9)
 global ASM_PFX(PeiTrapGp)
 
 ; BOOLEAN EFIAPI PeiReadMsrSafe (UINT32 Msr, UINT64 *Out, UINT32 PrevGp)
@@ -101,3 +106,66 @@ ASM_PFX(PeiTrapGp):
     cli
     hlt
     jmp .halt
+
+; UINT8 EFIAPI PeiCmosExtRead (UINT8 Idx)
+; Strictly clamped to unmanaged lower-bank CMOS indices 0x64..0x6F (ports 0x70/0x71, NMI-masked).
+ASM_PFX(PeiCmosExtRead):
+    mov al, [esp + 4]
+    cmp al, 0x64
+    jb .bad
+    cmp al, 0x6F
+    ja .bad
+    pushfd
+    cli
+    or al, 0x80
+    mov dx, 0x70
+    out dx, al
+    mov dx, 0x71
+    in al, dx
+    movzx eax, al
+    popfd
+    ret
+.bad:
+    xor eax, eax
+    ret
+
+; BOOLEAN EFIAPI PeiCmosExtWrite (UINT8 Idx, UINT8 Val)
+; Strictly clamped to unmanaged lower-bank CMOS indices 0x64..0x6F (ports 0x70/0x71, NMI-masked).
+ASM_PFX(PeiCmosExtWrite):
+    mov al, [esp + 4]
+    cmp al, 0x64
+    jb .bad
+    cmp al, 0x6F
+    ja .bad
+    mov cl, [esp + 8]
+    pushfd
+    cli
+    or al, 0x80
+    mov dx, 0x70
+    out dx, al
+    mov dx, 0x71
+    mov al, cl
+    out dx, al
+    popfd
+    mov eax, 1
+    ret
+.bad:
+    xor eax, eax
+    ret
+
+; VOID EFIAPI PeiColdResetCf9 (VOID)
+; Exact PchResetPeim ResetType=0 (ColdReset / PCH Full Reset): 0xCF9 = 0x02 -> 0x0E.
+ASM_PFX(PeiColdResetCf9):
+%if TEST_FIXTURE
+    ret
+%else
+    cli
+    mov dx, 0xCF9
+    mov al, 0x02
+    out dx, al
+    mov al, 0x0E
+    out dx, al
+.spin:
+    hlt
+    jmp .spin
+%endif

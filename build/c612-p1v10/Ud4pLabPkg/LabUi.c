@@ -266,6 +266,32 @@ BuildReportText (
     }
     OutFmt (&Out, "  PCH_OTHER           : %a\r\n", S->PchSummary);
   }
+  {
+    CONST UD4P_STRAP_TELEM *T = &Ctx->Strap;
+    OutFmt (&Out, "STRAP_TELEM valid=%u cpuio2=%u pmbase=%04X live_bclk=%u.%u wdt_found=%u wdt_en=%u wdt_exp=%u wdt_disarm=%u\r\n",
+            T->Valid ? 1U : 0U, T->CpuIo2Ok ? 1U : 0U, T->PmBase,
+            T->LiveBclkX10 / 10U, T->LiveBclkX10 % 10U,
+            T->WdtFound ? 1U : 0U, T->WdtWasEnabled ? 1U : 0U,
+            T->WdtExpired ? 1U : 0U, T->WdtDisarmedByDxe ? 1U : 0U);
+    OutFmt (&Out, "  STRAP_CMOS arm=%02X%02X st=%02X(%a) shdw1=%02X post_hfs=%08X st0_bclk=%u.%u st1_bclk=%u.%u raw=",
+            T->CmosArmLo, T->CmosArmHi, T->CmosStatus, Ud4pStrapStatusName (T->CmosStatus),
+            T->CmosShdw1, T->CmosPostHfs,
+            T->CmosStage0BclkX10 / 10U, T->CmosStage0BclkX10 % 10U,
+            T->CmosStage1BclkX10 / 10U, T->CmosStage1BclkX10 % 10U);
+    OutFmt (&Out, "%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X\r\n",
+            T->CmosRaw[0], T->CmosRaw[1], T->CmosRaw[2], T->CmosRaw[3],
+            T->CmosRaw[4], T->CmosRaw[5], T->CmosRaw[6], T->CmosRaw[7],
+            T->CmosRaw[8], T->CmosRaw[9], T->CmosRaw[10], T->CmosRaw[11]);
+    OutFmt (&Out, "  STRAP_MEI  present=%u hfs=%08X hgs=%08X shdw1=%08X\r\n",
+            T->LiveMeiPresent ? 1U : 0U, T->LiveMeiHfs, T->LiveMeiHgs, T->LiveMeiShdw1);
+    OutFmt (&Out, "  STRAP_ICC  found=%u mask=%08X ust=%08X cur=(st=%08X f=%u r=%u:%a) boot=(st=%08X f=%u r=%u:%a) def=(st=%08X f=%u r=%u:%a)\r\n",
+            T->IccFound ? 1U : 0U, T->IccUseMask, T->IccUseSt,
+            T->CurSt, T->CurFreqHz, T->CurDmiRatio, Ud4pDmiRatioName (T->CurDmiRatio),
+            T->BootSt, T->BootFreqHz, T->BootDmiRatio, Ud4pDmiRatioName (T->BootDmiRatio),
+            T->DefSt, T->DefFreqHz, T->DefDmiRatio, Ud4pDmiRatioName (T->DefDmiRatio));
+    OutFmt (&Out, "  STRAP_SETUP ok=%u cpu_ratio=%u uncore_ratio=%u turbo=%u mem_mult=%04X\r\n",
+            T->SetupOk ? 1U : 0U, T->SetupCpuRatio, T->SetupUncoreRatio, T->SetupTurboMode, T->SetupMemMult);
+  }
   OutFmt (&Out, "END UD4P_F23F_FULLLAB status=Success\r\n");
   return Out.Len;
 }
@@ -441,7 +467,24 @@ RenderMenu (
   }
   {
     CONST UD4P_SLOT_SUMMARY *S = Ud4pBifurcGetSummary ();
+    CONST UD4P_STRAP_TELEM  *T = &Ctx->Strap;
     Print (L" PCIe Bifurc : %a\r\n", S->StatusText);
+    if (T->IccFound && T->IccUseSt == 0U && T->IccUseMask == 2U) {
+      Print (L" BCLK / ICC  : Live=%u.%u MHz | Cur=%u.%02u(%a) Boot=%u.%02u(%a) | WDT exp=%u\r\n",
+             T->LiveBclkX10 / 10U, T->LiveBclkX10 % 10U,
+             T->CurFreqHz / 1000000U, (T->CurFreqHz / 10000U) % 100U, Ud4pDmiRatioName (T->CurDmiRatio),
+             T->BootFreqHz / 1000000U, (T->BootFreqHz / 10000U) % 100U, Ud4pDmiRatioName (T->BootDmiRatio),
+             T->WdtExpired ? 1U : 0U);
+    } else {
+      Print (L" BCLK / ICC  : Live=%u.%u MHz (PM=%04X) | ICC=%a | WDT exp=%u\r\n",
+             T->LiveBclkX10 / 10U, T->LiveBclkX10 % 10U, T->PmBase,
+             T->IccFound ? "no-clk1" : "N/A", T->WdtExpired ? 1U : 0U);
+    }
+    Print (L" Strap CMOS  : st=%02X(%a) arm=%02X%02X | St0=%u.%u St1=%u.%u MHz | HFS=%08X sh=%02X\r\n",
+           T->CmosStatus, Ud4pStrapStatusName (T->CmosStatus), T->CmosArmLo, T->CmosArmHi,
+           T->CmosStage0BclkX10 / 10U, T->CmosStage0BclkX10 % 10U,
+           T->CmosStage1BclkX10 / 10U, T->CmosStage1BclkX10 % 10U,
+           T->CmosPostHfs, T->CmosShdw1);
   }
 
   Print (L" -------------------------------------------------------------------------------\r\n");
@@ -459,7 +502,7 @@ RenderMenu (
   Print (L" -------------------------------------------------------------------------------\r\n");
   Print (L" Actions: [L] Load 0x0B000041 NOW   [T] Run Live Tests   [E] Export USB Report\r\n");
   Print (L"          [S] Save to NVRAM         [D] Safe Defaults    [R] Warm Reboot\r\n");
-  Print (L"          [Enter / Esc] Continue Boot\r\n");
+  Print (L"          [K] One-Shot 125MHz (5:4) [X] Clear Strap/ICC  [Enter/Esc] Continue\r\n");
   if (Ctx->LastMessage[0] != '\0') {
     gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGREEN, EFI_BLACK));
     Print (L" Status : %a\r\n", Ctx->LastMessage);
@@ -522,6 +565,47 @@ Ud4pPromptRev0SafetyGate (
   }
 }
 
+STATIC
+VOID
+PromptOneShotStrap125 (
+  IN OUT UD4P_LAB_CTX  *Ctx
+  )
+{
+  EFI_INPUT_KEY           Key;
+  CONST UD4P_STRAP_TELEM  *T;
+
+  Ud4pStrapRefresh (Ctx);
+  T = &Ctx->Strap;
+
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_YELLOW, EFI_BLACK));
+  Print (L"\r\n === ONE-SHOT 125.00 MHz (5:4) PCH ICC STRAP TEST ===\r\n");
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+  Print (L"  1. Stages ICC Clock 1 = 125.00 MHz / 5:4 (100 MHz PCH-DMI) via ME.\r\n");
+  Print (L"  2. Arms 16-bit CMOS flag (0x6A/0x6B = 5A/C5) and Cold Resets.\r\n");
+  Print (L"  3. Pre-DRAM PEI clears CMOS flag FIRST, sends H_GS=0x60000001 (NO 0x61E),\r\n");
+  Print (L"     records post-HFS, and Cold Resets into Boot #2 with a 45s WDT safety net.\r\n");
+  Print (L"  4. Boot #2 records Stage0 & Stage1 PM-timer BCLKs in CMOS 0x68/0x6E.\r\n");
+  if (T->SetupOk) {
+    Print (L"  Current Setup Ratios: CPU=%u (0=Auto)  Uncore=%u  Turbo=%u  Mem=0x%04X\r\n",
+           T->SetupCpuRatio, T->SetupUncoreRatio, T->SetupTurboMode, T->SetupMemMult);
+    if (T->SetupMemMult == 0U || T->SetupMemMult > 0x0640U || T->SetupCpuRatio == 0U || T->SetupCpuRatio > 24U) {
+      gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTRED, EFI_BLACK));
+      Print (L"  [Tip] For max stability at 125 MHz, lower Mem <= 16.00 (2000) & CPU <= 20 in M.I.T.\r\n");
+      gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+    }
+  }
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_YELLOW, EFI_BLACK));
+  Print (L"  Press [Y] to arm & execute One-Shot 125 MHz Test, or any other key to cancel: ");
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+
+  ReadKeyBlocking (&Key);
+  if (Key.UnicodeChar == L'y' || Key.UnicodeChar == L'Y') {
+    Ud4pStrapTriggerOneShot125 (Ctx);
+  } else {
+    AsciiSPrint (Ctx->LastMessage, sizeof (Ctx->LastMessage), "One-Shot 125 MHz test cancelled");
+  }
+}
+
 VOID
 Ud4pRunInteractiveMenu (
   IN OUT UD4P_LAB_CTX  *Ctx
@@ -534,6 +618,8 @@ Ud4pRunInteractiveMenu (
   if (gST == NULL || gST->ConOut == NULL || gST->ConIn == NULL) {
     return;
   }
+
+  Ud4pStrapRefresh (Ctx);
 
   while (TRUE) {
     RenderMenu (Ctx, Dirty);
@@ -584,6 +670,7 @@ Ud4pRunInteractiveMenu (
       Ud4pHwCaptureSnapshot (&Ctx->SnapLive, Ctx->IsGrantley);
       AsciiSPrint (Ctx->LastMessage, sizeof (Ctx->LastMessage), "Live uCode: %a", Ctx->Ucode.StatusText);
     } else if (Key.UnicodeChar == L't' || Key.UnicodeChar == L'T') {
+      Ud4pStrapRefresh (Ctx);
       if (Ctx->IsGrantley) {
         Ud4pHwRunSelectorTest (&Ctx->SelTest);
         Ud4pHwRunUncoreTest (32U, TRUE, &Ctx->UncoreTest);
@@ -596,6 +683,10 @@ Ud4pRunInteractiveMenu (
         Ud4pHwCaptureSnapshot (&Ctx->SnapLive, FALSE);
         AsciiSPrint (Ctx->LastMessage, sizeof (Ctx->LastMessage), "Non-Grantley CPU: read-only snapshot refreshed");
       }
+    } else if (Key.UnicodeChar == L'k' || Key.UnicodeChar == L'K') {
+      PromptOneShotStrap125 (Ctx);
+    } else if (Key.UnicodeChar == L'x' || Key.UnicodeChar == L'X') {
+      Ud4pStrapClearAndRestore (Ctx);
     } else if (Key.UnicodeChar == L'e' || Key.UnicodeChar == L'E') {
       Ud4pExportUsbReport (Ctx);
     } else if (Key.UnicodeChar == L'd' || Key.UnicodeChar == L'D') {

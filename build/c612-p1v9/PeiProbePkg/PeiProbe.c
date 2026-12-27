@@ -32,9 +32,53 @@ typedef struct {
 
 BOOLEAN EFIAPI PeiReadMsrSafe (UINT32 Msr, UINT64 *Out, UINT32 PrevGp);
 BOOLEAN EFIAPI PeiOcmbReadCmdSafe (UINT32 InterfaceLow24, UINT32 PrevGp);
+UINT8   EFIAPI PeiCmosExtRead (UINT8 Idx);
+BOOLEAN EFIAPI PeiCmosExtWrite (UINT8 Idx, UINT8 Val);
+VOID    EFIAPI PeiColdResetCf9 (VOID);
 VOID    EFIAPI PeiTrapGp (VOID);
 
+/* Unmanaged lower-bank CMOS scratchpad indices (ports 0x70/0x71, 0x64..0x6F — outside CmosPei 0x40..0x52) */
+#define CMOS_STRAP_HFS0      0x64U  /* UINT32 LE post-H_GS MEI HFS (0x64..0x67) */
+#define CMOS_STRAP_BCLK0_LO  0x68U  /* UINT16 LE Boot#2 Stage0 BCLK*10 (0x68..0x69) */
+#define CMOS_STRAP_BCLK0_HI  0x69U
+#define CMOS_STRAP_ARM_LO    0x6AU  /* 0x5A = armed (cleared FIRST before touching ME!) */
+#define CMOS_STRAP_ARM_HI    0x6BU  /* 0xC5 = armed */
+#define CMOS_STRAP_STATUS    0x6CU  /* 00=idle, 55=armed, A0=skip, A1=reset, A2=st0, A3=st1 */
+#define CMOS_STRAP_SHDW1     0x6DU  /* post-H_GS SHDW1[7:0] (or skip reason when status==A0) */
+#define CMOS_STRAP_BCLK1_LO  0x6EU  /* UINT16 LE Boot#2 Stage1 BCLK*10 (0x6E..0x6F) */
+#define CMOS_STRAP_BCLK1_HI  0x6FU
+
+#define STRAP_ARM_MAGIC_LO   0x5AU
+#define STRAP_ARM_MAGIC_HI   0xC5U
+#define STRAP_ST_SKIPPED     0xA0U
+#define STRAP_ST_RAMP_SENT   0xA1U
+#define STRAP_ST_STAGE0_OK   0xA2U
+#define STRAP_ST_STAGE1_OK   0xA3U
+
+#define PM_TMR_HZ            3579545U
+#define PM_TMR_10MS_TICKS    35795U
+#define PM_TMR_1MS_TICKS     3580U
+
+typedef EFI_STATUS (EFIAPI *WDT_RELOAD_AND_START) (IN UINT32 TimeoutValue);
+typedef UINT8      (EFIAPI *WDT_CHECK_STATUS) (VOID);
+typedef VOID       (EFIAPI *WDT_DISABLE) (VOID);
+typedef VOID       (EFIAPI *WDT_ALLOW_KNOWN_RESET) (VOID);
+typedef UINT8      (EFIAPI *WDT_IS_REQUIRED) (VOID);
+typedef UINT8      (EFIAPI *WDT_IS_ENABLED) (VOID);
+
+typedef struct {
+  WDT_RELOAD_AND_START  ReloadAndStart;
+  WDT_CHECK_STATUS      CheckStatus;
+  WDT_DISABLE           Disable;
+  WDT_ALLOW_KNOWN_RESET AllowKnownReset;
+  WDT_IS_REQUIRED       IsWdtRequired;
+  WDT_IS_ENABLED        IsWdtEnabled;
+} UD4P_WDT_PPI;
+
 STATIC CONST EFI_GUID mV4PeiProbeHobGuid = V4_PEI_PROBE_HOB_GUID;
+STATIC CONST EFI_GUID mWdtPpiGuid = {
+  0xF38D1338, 0xAF7A, 0x4FB6, { 0x91, 0xDB, 0x1A, 0x9C, 0x21, 0x83, 0x57, 0x0D }
+};
 
 STATIC CONST UINT32 mPeiMsrs[V4_PEI_MSR_COUNT] = {
   0x08B, /* BIOS_SIGN_ID */
@@ -182,6 +226,249 @@ STATIC VOID ShortDelay (VOID)
   UINTN K;
   for (K = 0; K < 200; ++K) {
     CpuPause ();
+  }
+}
+
+STATIC UINT16 GetPchPmBase (VOID)
+{
+  UINT32 Reg = PciCf8Read32 (0, 31, 0, 0x40);
+  UINT16 Base;
+  if (Reg == MAX_UINT32) {
+    return 0;
+  }
+  Base = (UINT16)(Reg & 0xFF80U);
+  if (Base == 0 || Base == 0xFF80U) {
+    return 0;
+  }
+  return Base;
+}
+
+STATIC VOID WaitPmTimerMs (UINT32 Ms)
+{
+  UINT16 PmBase = GetPchPmBase ();
+  UINT32 Target = Ms * PM_TMR_1MS_TICKS;
+  UINT32 Start, Now, Polls;
+
+  if (PmBase != 0 && Target != 0) {
+    Start = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+    /* Verify timer advances before spinning for full window */
+    for (Polls = 0; Polls < 20000U; ++Polls) {
+      Now = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+      if (Now != Start) {
+        break;
+      }
+      CpuPause ();
+    }
+    if (Now != Start) {
+      for (Polls = 0; Polls < 5000000U; ++Polls) {
+        Now = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+        if (((Now - Start) & 0x00FFFFFFU) >= Target) {
+          return;
+        }
+        CpuPause ();
+      }
+      return;
+    }
+  }
+  /* Bounded CPU-pause fallback when PM1_TMR is unavailable */
+  for (Polls = 0; Polls < Ms * 10000U; ++Polls) {
+    CpuPause ();
+  }
+}
+
+STATIC UINT8 ExtractNomRatio (CONST V4_PEI_SNAPSHOT *Snap)
+{
+  UINTN I;
+  for (I = 0; I < V4_PEI_MSR_COUNT; ++I) {
+    if (Snap->Msrs[I].Msr == 0x0CEU && Snap->Msrs[I].Valid != 0) {
+      return (UINT8)((Snap->Msrs[I].Value >> 8) & 0xFFU);
+    }
+  }
+  return 0;
+}
+
+STATIC UINT16 MeasureBclkX10 (UINT8 NomRatio)
+{
+  UINT16 PmBase;
+  UINT32 PmStart, PmNow, DeltaPm, Polls;
+  UINT64 TscStart, TscEnd, DeltaTsc, Num, Den, Res;
+
+#if FIXTURE
+  if (NomRatio == 0) {
+    NomRatio = 26U;
+  }
+#endif
+  if (NomRatio == 0) {
+    return 0;
+  }
+  PmBase = GetPchPmBase ();
+  if (PmBase == 0) {
+    return 0;
+  }
+
+  /* Wait for one clean PM1_TMR tick edge so start is aligned */
+  PmStart = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+  PmNow = PmStart;
+  for (Polls = 0; Polls < 50000U; ++Polls) {
+    PmNow = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+    if (PmNow != PmStart) {
+      break;
+    }
+    CpuPause ();
+  }
+  if (PmNow == PmStart) {
+    return 0;
+  }
+
+  PmStart  = PmNow;
+  TscStart = AsmReadTsc ();
+  DeltaPm  = 0;
+  for (Polls = 0; Polls < 5000000U; ++Polls) {
+    PmNow   = IoRead32 ((UINTN)PmBase + 8U) & 0x00FFFFFFU;
+    DeltaPm = (PmNow - PmStart) & 0x00FFFFFFU;
+    if (DeltaPm >= PM_TMR_10MS_TICKS) {
+      break;
+    }
+    CpuPause ();
+  }
+  TscEnd = AsmReadTsc ();
+  if (DeltaPm < 1000U || TscEnd <= TscStart) {
+    return 0;
+  }
+  DeltaTsc = TscEnd - TscStart;
+  Num = MultU64x32 (DeltaTsc, PM_TMR_HZ);
+  Den = MultU64x32 ((UINT64)DeltaPm, (UINT32)NomRatio * 100000U);
+  if (Den == 0) {
+    return 0;
+  }
+  Res = DivU64x64Remainder (Num + RShiftU64 (Den, 1), Den, NULL);
+  if (Res > 65535ULL) {
+    Res = 65535ULL;
+  }
+  return (UINT16)Res;
+}
+
+STATIC BOOLEAN IsGrantleySnap (CONST V4_PEI_SNAPSHOT *Snap)
+{
+  UINT32 Max = 0, Ebx = 0, Ecx = 0, Edx = 0;
+  BOOLEAN IsIntel;
+  AsmCpuid (0, &Max, &Ebx, &Ecx, &Edx);
+  IsIntel = (BOOLEAN)(Max >= 1 && Ebx == 0x756E6547U && Edx == 0x49656E69U && Ecx == 0x6C65746EU);
+  return (BOOLEAN)(
+    IsIntel &&
+    (Snap->Cpuid1Ecx & BIT31) == 0 &&
+    (Snap->Cpuid1Edx & BIT5) != 0 &&
+    (Snap->Cpuid1Eax == V4_SIG_PROD || Snap->Cpuid1Eax == V4_SIG_A0 ||
+     Snap->Cpuid1Eax == V3_SIG_PROD || Snap->Cpuid1Eax == V3_SIG_A0)
+  );
+}
+
+STATIC VOID HandleOneShotStrapStage0 (
+  IN CONST EFI_PEI_SERVICES **PeiServices,
+  IN EFI_BOOT_MODE           BootMode,
+  IN CONST V4_PEI_SNAPSHOT  *Snap0
+)
+{
+  UINT8 ArmLo, ArmHi, St;
+  BOOLEAN Allowed;
+  UD4P_WDT_PPI *WdtPpi = NULL;
+
+  if (BootMode == BOOT_ON_S3_RESUME) {
+    return;
+  }
+
+  ArmLo = PeiCmosExtRead (CMOS_STRAP_ARM_LO);
+  ArmHi = PeiCmosExtRead (CMOS_STRAP_ARM_HI);
+  St    = PeiCmosExtRead (CMOS_STRAP_STATUS);
+
+#if FIXTURE
+  Allowed = TRUE;
+#else
+  Allowed = IsGrantleySnap (Snap0);
+#endif
+  if (!Allowed) {
+    return;
+  }
+
+  /* Case 1: Boot #1 armed by DXE F9 -> [K]. ALWAYS disarm FIRST before touching ME! */
+  if (ArmLo == STRAP_ARM_MAGIC_LO && ArmHi == STRAP_ARM_MAGIC_HI) {
+    UINT32 PostHfs, PostShdw1;
+    UINT8  SkipMask = 0;
+
+    PeiCmosExtWrite (CMOS_STRAP_ARM_LO, 0x00U);
+    PeiCmosExtWrite (CMOS_STRAP_ARM_HI, 0x00U);
+    if (PeiCmosExtRead (CMOS_STRAP_ARM_LO) != 0x00U ||
+        PeiCmosExtRead (CMOS_STRAP_ARM_HI) != 0x00U) {
+      PeiCmosExtWrite (CMOS_STRAP_SHDW1, 0x08U);
+      PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_SKIPPED);
+      return;
+    }
+
+#if !FIXTURE
+    if ((Snap0->Mei00160VidDid & 0xFFFFU) != 0x8086U) {
+      SkipMask |= 0x01U;
+    }
+    if ((Snap0->MeiShdw1 & 0x7U) == 0U) {
+      SkipMask |= 0x02U;
+    }
+    if (Snap0->MeiHgs != 0U) {
+      SkipMask |= 0x04U;
+    }
+    if (SkipMask != 0U) {
+      PeiCmosExtWrite (CMOS_STRAP_SHDW1, SkipMask);
+      PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_SKIPPED);
+      return;
+    }
+#endif
+
+    PeiCmosExtWrite (CMOS_STRAP_BCLK0_LO, 0x00U);
+    PeiCmosExtWrite (CMOS_STRAP_BCLK0_HI, 0x00U);
+    PeiCmosExtWrite (CMOS_STRAP_BCLK1_LO, 0x00U);
+    PeiCmosExtWrite (CMOS_STRAP_BCLK1_HI, 0x00U);
+    PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_RAMP_SENT);
+
+#if FIXTURE
+    (VOID)SkipMask;
+    PostHfs   = 0x60000195U;
+    PostShdw1 = 0x00000201U;
+#else
+    /* Issue pre-DRAM H_GS = 0x60000001 (ZERO MSR 0x61E access!) and wait 20 ms */
+    PciCf8Write32 (0, 22, 0, 0x4C, 0x60000001U);
+    WaitPmTimerMs (20U);
+    PostHfs   = PciCf8Read32 (0, 22, 0, 0x40);
+    PostShdw1 = PciCf8Read32 (0, 22, 0, 0x60);
+#endif
+
+    PeiCmosExtWrite (CMOS_STRAP_HFS0 + 0U, (UINT8)(PostHfs & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_HFS0 + 1U, (UINT8)((PostHfs >> 8) & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_HFS0 + 2U, (UINT8)((PostHfs >> 16) & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_HFS0 + 3U, (UINT8)((PostHfs >> 24) & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_SHDW1, (UINT8)(PostShdw1 & 0xFFU));
+
+    if ((*PeiServices)->LocatePpi != NULL &&
+        !EFI_ERROR ((*PeiServices)->LocatePpi (PeiServices, &mWdtPpiGuid, 0, NULL, (VOID **)&WdtPpi)) &&
+        WdtPpi != NULL && WdtPpi->AllowKnownReset != NULL) {
+      WdtPpi->AllowKnownReset ();
+    }
+
+    PeiColdResetCf9 ();
+    return;
+  }
+
+  /* Case 2: Boot #2 immediately after our one-shot cold reset (status == 0xA1).
+   * Record pre-DRAM BCLK BEFORE MRC and arm 45s hardware OC Watchdog safety net! */
+  if (St == STRAP_ST_RAMP_SENT) {
+    UINT16 Bclk0 = MeasureBclkX10 (ExtractNomRatio (Snap0));
+    PeiCmosExtWrite (CMOS_STRAP_BCLK0_LO, (UINT8)(Bclk0 & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_BCLK0_HI, (UINT8)((Bclk0 >> 8) & 0xFFU));
+    PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_STAGE0_OK);
+#if !FIXTURE
+    if ((*PeiServices)->LocatePpi != NULL &&
+        !EFI_ERROR ((*PeiServices)->LocatePpi (PeiServices, &mWdtPpiGuid, 0, NULL, (VOID **)&WdtPpi)) &&
+        WdtPpi != NULL && WdtPpi->ReloadAndStart != NULL) {
+      WdtPpi->ReloadAndStart (45U);
+    }
+#endif
   }
 }
 
@@ -458,8 +745,27 @@ STATIC EFI_STATUS EFIAPI OnMemoryDiscovered (
   }
   Hob = FindExistingHob ((CONST EFI_PEI_SERVICES **)PeiServices);
   if (Hob != NULL && Hob->Magic == V4_PEI_HOB_MAGIC && Hob->StructSize == sizeof (*Hob)) {
+    UINT8 St;
     CaptureSnapshot (1, BootMode, &Hob->Snapshots[1]);
     Hob->Checksum = V4PeiHobComputeChecksum (Hob);
+
+    /* Record post-DRAM / pre-DXE BCLK once after a one-shot strap ramp (immutable once 0xA3) */
+    St = PeiCmosExtRead (CMOS_STRAP_STATUS);
+#if FIXTURE
+    if (St == STRAP_ST_STAGE0_OK || St == STRAP_ST_RAMP_SENT) {
+      UINT16 Bclk1 = MeasureBclkX10 (ExtractNomRatio (&Hob->Snapshots[1]));
+      PeiCmosExtWrite (CMOS_STRAP_BCLK1_LO, (UINT8)(Bclk1 & 0xFFU));
+      PeiCmosExtWrite (CMOS_STRAP_BCLK1_HI, (UINT8)((Bclk1 >> 8) & 0xFFU));
+      PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_STAGE1_OK);
+    }
+#else
+    if (St == STRAP_ST_STAGE0_OK && IsGrantleySnap (&Hob->Snapshots[1])) {
+      UINT16 Bclk1 = MeasureBclkX10 (ExtractNomRatio (&Hob->Snapshots[1]));
+      PeiCmosExtWrite (CMOS_STRAP_BCLK1_LO, (UINT8)(Bclk1 & 0xFFU));
+      PeiCmosExtWrite (CMOS_STRAP_BCLK1_HI, (UINT8)((Bclk1 >> 8) & 0xFFU));
+      PeiCmosExtWrite (CMOS_STRAP_STATUS, STRAP_ST_STAGE1_OK);
+    }
+#endif
   }
   return EFI_SUCCESS;
 }
@@ -503,6 +809,7 @@ EFI_STATUS EFIAPI V4PeiProbeEntry (
     Hob->StructSize = sizeof (*Hob);
     CaptureSnapshot (0, BootMode, &Hob->Snapshots[0]);
     Hob->Checksum   = V4PeiHobComputeChecksum (Hob);
+    HandleOneShotStrapStage0 (PeiServices, BootMode, &Hob->Snapshots[0]);
     (*PeiServices)->NotifyPpi (PeiServices, &mMemNotify);
   }
 

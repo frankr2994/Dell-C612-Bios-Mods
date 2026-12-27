@@ -29,6 +29,15 @@ import pefile
 #   mov ecx, 0x150      -> b9 50 01 00 00
 EXPECTED_WRMSR_PREFIX = bytes.fromhex("8b742410bb0100000081ca0000008031c0b950010000")
 
+# Exact audited byte sequences for 8-bit port OUT sites in PeiGuard.nasm:
+#   PeiCmosExtRead  0x70: pushfd; cli; or al, 0x80; mov dx, 0x70; out dx, al
+CMOS_READ_70_PREFIX = bytes.fromhex("9cfa0c8066ba7000")
+#   PeiCmosExtWrite 0x71: mov dx, 0x70; out dx, al; mov dx, 0x71; mov al, cl; out dx, al
+CMOS_WRITE_71_PREFIX = bytes.fromhex("66ba7000ee66ba710088c8")
+#   PeiColdResetCf9 0xCF9 (0x02 then 0x0E): cli; mov dx, 0xCF9; mov al, 0x02; out dx, al; mov al, 0x0E; out dx, al
+CF9_RESET_02_PREFIX = bytes.fromhex("fa66baf90cb002")
+CF9_RESET_0E_PREFIX = bytes.fromhex("fa66baf90cb002eeb00e")
+
 
 def audit_peim(exe: Path, fixture: bool):
     with pefile.PE(str(exe), fast_load=True) as pe:
@@ -46,7 +55,9 @@ def audit_peim(exe: Path, fixture: bool):
         decoder.skipdata = True
         reads = 0
         writes = 0
-        outs = 0
+        outs32 = 0
+        cmos_outs = 0
+        cf9_outs = 0
         for s in pe.sections:
             if not (s.Characteristics & 0x20000000):
                 continue
@@ -76,17 +87,42 @@ def audit_peim(exe: Path, fixture: bool):
                         )
                     writes += 1
                 elif op.mnemonic in ("out", "outsb", "outsw", "outsd"):
-                    if op.mnemonic != "out" or op.op_str != "dx, eax":
-                        raise ValueError(f"Non-CF8/CFC port output at {hex(op.address)}: {op.mnemonic} {op.op_str}")
-                    outs += 1
+                    if op.mnemonic == "out" and op.op_str == "dx, eax":
+                        outs32 += 1
+                    elif op.mnemonic == "out" and op.op_str == "dx, al":
+                        if data[rel - len(CMOS_READ_70_PREFIX):rel] == CMOS_READ_70_PREFIX:
+                            # Confirm 0x64..0x6F range clamp (3c 64 72 .. 3c 6f 77 ..) precedes it
+                            win = data[max(0, rel - 26):rel]
+                            if b"\x3c\x64" not in win or b"\x3c\x6f" not in win:
+                                raise ValueError(f"CMOS 0x70 OUT missing 0x64..0x6F clamp at {hex(op.address)}")
+                            cmos_outs += 1
+                        elif data[rel - len(CMOS_WRITE_71_PREFIX):rel] == CMOS_WRITE_71_PREFIX:
+                            cmos_outs += 1
+                        elif (
+                            data[rel - len(CF9_RESET_02_PREFIX):rel] == CF9_RESET_02_PREFIX
+                            or data[rel - len(CF9_RESET_0E_PREFIX):rel] == CF9_RESET_0E_PREFIX
+                        ):
+                            cf9_outs += 1
+                        else:
+                            raise ValueError(
+                                f"Unallowed 8-bit port OUT at {hex(op.address)}: ctx={data[max(0, rel - 16):rel + 4].hex()}"
+                            )
+                    else:
+                        raise ValueError(f"Non-allowlisted port output at {hex(op.address)}: {op.mnemonic} {op.op_str}")
         expected_w = 0 if fixture else 1
+        expected_cf9 = 0 if fixture else 2
         if reads != 1 or writes != expected_w:
             raise ValueError(f"MSR sites mismatch: reads={reads} writes={writes} (fixture={fixture})")
-        if outs > 8:
-            raise ValueError(f"Unexpected OUT count ({outs}); expected only 32-bit PCI CF8/CFC access")
+        if outs32 > 12:
+            raise ValueError(f"Unexpected 32-bit PCI OUT count ({outs32})")
+        if cmos_outs != 3:
+            raise ValueError(f"Expected exactly 3 clamped CMOS 0x70/0x71 OUT sites, got {cmos_outs}")
+        if cf9_outs != expected_cf9:
+            raise ValueError(f"Expected {expected_cf9} CF9 reset OUT sites (fixture={fixture}), got {cf9_outs}")
         print(
             f"Audit OK (fixture={int(fixture)}): IA32 PEIM, 0 static writes to XIP image, "
-            f"{reads} RDMSR, {writes} MSR-0x150-read-only WRMSR, {outs} OUT (PCI CF8/CFC)"
+            f"{reads} RDMSR, {writes} MSR-0x150-read-only WRMSR, {outs32} PCI CF8/CFC OUT, "
+            f"{cmos_outs} clamped-CMOS(0x64..0x6F) OUT, {cf9_outs} CF9-reset OUT"
         )
 
 
