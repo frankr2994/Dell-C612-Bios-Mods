@@ -82,6 +82,11 @@ STATIC BOOLEAN              gRunning          = TRUE;
 STATIC BOOLEAN              gNeedsRedraw      = TRUE;
 
 STATIC T5810_TAB_ID         gActiveTab        = TAB_DASHBOARD;
+STATIC BOOLEAN mClassic, mDetails, mHome, mReturnHome;
+STATIC INT32 mHomeIndex;
+STATIC INT32 mChoice = -1, mInitialChoice, mChoiceCount;
+STATIC INT32 mApplyChoice = -1;
+STATIC CONST UINT8 mBarSizes[] = { 0, 8, 9, 10, 11, 12, 13, 14, 15 };
 STATIC T5810_MODAL_ID       gModal            = MODAL_NONE;
 STATIC UINTN                gTabItemCount     = 0;
 STATIC UINTN                gTabHiddenCount   = 0;
@@ -632,6 +637,10 @@ SwitchTab (
     LogEvent ("NAV save review\r\n");
     return;
   }
+  mDetails = (BOOLEAN)(NewTab == TAB_RAW_HII);
+  mReturnHome = FALSE;
+  mHome = (BOOLEAN)(mClassic && NewTab == TAB_OC_POWER);
+  gToastMsg[0] = 0;
   gActiveTab = NewTab;
   gSelIdx    = 0;
   gScrollTop = 0;
@@ -783,21 +792,21 @@ EditSelectedItem (
   }
 
   if (Item->Kind == ITEM_KIND_REBAR_SIZE) {
-    STATIC CONST UINT8  Sizes[] = { 0, 8, 9, 10, 11, 12, 13, 14, 15 };
     UINTN               Pos     = 0;
     UINTN               I;
-    for (I = 0; I < ARRAY_SIZE (Sizes); I++) {
-      if (Sizes[I] == gModCfg.ActiveSettings.ReBarTargetSizeCode) {
+    for (I = 0; I < ARRAY_SIZE (mBarSizes); I++) {
+      if (mBarSizes[I] == gModCfg.ActiveSettings.ReBarTargetSizeCode) {
         Pos = I;
         break;
       }
     }
-    Pos = (Delta >= 0) ? ((Pos + 1) % ARRAY_SIZE (Sizes)) : ((Pos + ARRAY_SIZE (Sizes) - 1) % ARRAY_SIZE (Sizes));
-    gModCfg.ActiveSettings.ReBarTargetSizeCode = Sizes[Pos];
+    Pos = (Delta >= 0) ? ((Pos + 1) % ARRAY_SIZE (mBarSizes)) : ((Pos + ARRAY_SIZE (mBarSizes) - 1) % ARRAY_SIZE (mBarSizes));
+    if ((UINTN)mApplyChoice < ARRAY_SIZE (mBarSizes)) Pos = (UINTN)mApplyChoice;
+    gModCfg.ActiveSettings.ReBarTargetSizeCode = mBarSizes[Pos];
     gModCfgDirty                               = TRUE;
     gNeedsRedraw                               = TRUE;
-    SetToast (COL_PENDING_TX, "Staged ReBAR Target Size = %a", ReBarSizeCodeToStr (Sizes[Pos]));
-    LogEvent ("EDIT modcfg_rebar_size=%u\r\n", (UINT32)Sizes[Pos]);
+    SetToast (COL_PENDING_TX, "Staged ReBAR Target Size = %a", ReBarSizeCodeToStr (mBarSizes[Pos]));
+    LogEvent ("EDIT modcfg_rebar_size=%u\r\n", (UINT32)mBarSizes[Pos]);
     return;
   }
 
@@ -840,6 +849,7 @@ EditSelectedItem (
       }
     }
     Pos    = (Delta >= 0) ? ((Pos + 1) % Desc->EnumOptionCount) : ((Pos + Desc->EnumOptionCount - 1) % Desc->EnumOptionCount);
+    if ((UINTN)mApplyChoice < Desc->EnumOptionCount) Pos = (UINTN)mApplyChoice;
     NewVal = Desc->EnumOptions[Pos].Value;
   } else {
     UINT32  Step = (Desc->IfrStep > 0) ? Desc->IfrStep : 1U;
@@ -2311,6 +2321,9 @@ RenderFirmware (INT32 Top, INT32 Bottom)
   FbDrawText (&gFb, X, Bottom - 39, "Control values describe the boot snapshot. Check OS resource assignment separately.", COL_TEXT_DIM, W - 24, FALSE);
 }
 
+#include "ClassicMenu.h"
+#include "ClassicDialogs.h"
+
 STATIC
 VOID
 RenderFrame (
@@ -2320,33 +2333,41 @@ RenderFrame (
   INT32  TopY;
   INT32  BotY = (INT32)gFb.Height - 28;
 
-  FbClear (&gFb, COL_BG);
-  TopY = DrawChromeAndGetContentTop ();
+  if (mClassic && !mDetails) {
+    ClassicPage ();
+  } else {
+    FbClear (&gFb, COL_BG);
+    TopY = DrawChromeAndGetContentTop ();
 
-  switch (gActiveTab) {
-    case TAB_DASHBOARD:
-      RenderDashboard (TopY, BotY);
-      break;
-    case TAB_FIRMWARE:
-      RenderFirmware (TopY, BotY);
-      break;
-    case TAB_POWER:
-    case TAB_OC_POWER:
-    case TAB_MEMORY:
-    case TAB_PCIE:
-      RenderSettingsTab (TopY, BotY);
-      break;
-    case TAB_HW_FANS:
-      RenderHardwareFansTab (TopY, BotY);
-      break;
-    case TAB_RAW_HII:
-      RenderRawHiiTab (TopY, BotY);
-      break;
-    default:
-      break;
+    switch (gActiveTab) {
+      case TAB_DASHBOARD:
+        RenderDashboard (TopY, BotY);
+        break;
+      case TAB_FIRMWARE:
+        RenderFirmware (TopY, BotY);
+        break;
+      case TAB_POWER:
+      case TAB_OC_POWER:
+      case TAB_MEMORY:
+      case TAB_PCIE:
+        RenderSettingsTab (TopY, BotY);
+        break;
+      case TAB_HW_FANS:
+        RenderHardwareFansTab (TopY, BotY);
+        break;
+      case TAB_RAW_HII:
+        RenderRawHiiTab (TopY, BotY);
+        break;
+      default:
+        break;
+    }
+
   }
 
-  if (gModal != MODAL_NONE) {
+  if (mChoice >= 0) DrawChoice ();
+  if (gModal == MODAL_SAVE_F10 && mClassic && !mDetails) {
+    ClassicSave ();
+  } else if (gModal != MODAL_NONE) {
     RenderModal ();
   }
 
@@ -2611,11 +2632,55 @@ HandleKey (
     gNeedsRedraw = TRUE;
     return;
   }
+  if (mChoice >= 0) {
+    if (Scan == SCAN_UP || Scan == SCAN_DOWN) {
+      mChoice = (mChoice + (Scan == SCAN_UP ? mChoiceCount-1 : 1)) % mChoiceCount;
+    } else if (Scan == SCAN_ESC) CloseChoice (FALSE);
+    else if (Ch == CHAR_CARRIAGE_RETURN || Ch == L' ') CloseChoice (TRUE);
+    gNeedsRedraw = TRUE;
+    return;
+  }
   if (gModal != MODAL_NONE) {
+    if (gModal == MODAL_SAVE_F10 && mClassic && !mDetails &&
+        (Scan == SCAN_PAGE_UP || Scan == SCAN_PAGE_DOWN)) {
+      mDiffTop += Scan == SCAN_PAGE_UP ? -9 : 9;
+      gNeedsRedraw = TRUE;
+      return;
+    }
     HandleModalKey (Kd);
     return;
   }
 
+  mDiffTop = 0;
+  if (mClassic) {
+    if (Scan == SCAN_F2 && !Shift && gActiveTab != TAB_RAW_HII) {
+      mDetails = !mDetails;
+      gNeedsRedraw = TRUE;
+      return;
+    }
+    if (Scan == SCAN_ESC && mDetails) {
+      if (gActiveTab == TAB_RAW_HII) SwitchTab (TAB_FIRMWARE);
+      mDetails = FALSE;
+      gNeedsRedraw = TRUE;
+      return;
+    }
+    if (Scan == SCAN_ESC && mReturnHome) {
+      SwitchTab (TAB_OC_POWER);
+      return;
+    }
+    if (mHome && !mDetails) {
+      if (Scan == SCAN_DOWN || Scan == SCAN_UP) {
+        mHomeIndex = (mHomeIndex + (Scan == SCAN_DOWN ? 1 : 6)) % 7;
+        gNeedsRedraw = TRUE;
+        return;
+      }
+      if (Ch == CHAR_CARRIAGE_RETURN || Ch == L' ') {
+        OpenHomeItem ();
+        return;
+      }
+    }
+    if (gActiveTab == TAB_PCIE && (Ch == L'v' || Ch == L'V')) mDetails = TRUE;
+  }
   // Global hotkeys
   if (Scan == SCAN_F10) {
     gModal       = MODAL_SAVE_F10;
@@ -2661,6 +2726,10 @@ HandleKey (
   // Keep the legacy shortcuts for bench scripts.
   if (Ch >= L'1' && Ch <= L'6') {
     SwitchTab ((T5810_TAB_ID)(Ch - L'1'));
+    if (mHome) {
+      mHome = FALSE;
+      mReturnHome = TRUE;
+    }
     return;
   }
 
@@ -2675,6 +2744,9 @@ HandleKey (
   }
 
   // List navigation & editing
+  // The M.I.T. directory has its own cursor. Never dispatch list edits to
+  // an invisible item in the underlying OC page.
+  if (mHome && !mDetails) return;
   if (gActiveTab == TAB_RAW_HII) {
     if (Scan == SCAN_UP && gHiiSel > 0) {
       gHiiSel--;
@@ -2703,7 +2775,7 @@ HandleKey (
       gSelIdx = (gSelIdx + 8 < (INT32)gTabItemCount) ? (gSelIdx + 8) : ((INT32)gTabItemCount - 1);
       gNeedsRedraw = TRUE;
     } else if (Ch == CHAR_CARRIAGE_RETURN || Ch == L' ' || Ch == L'+' || Ch == L'=') {
-      EditSelectedItem (+1);
+      if (!(mClassic && !mDetails && Ch == CHAR_CARRIAGE_RETURN && OpenChoice ())) EditSelectedItem (+1);
     } else if (Ch == L'-' || Ch == L'_') {
       EditSelectedItem (-1);
     } else if (Ch == L'h' || Ch == L'H') {
@@ -2723,6 +2795,14 @@ HandleMouseClick (
 {
   UINTN  I;
 
+  if (mChoice >= 0) {
+    INT32 Offset = Y - (mPopup.Y+40);
+    if (RectContains (mPopup, X, Y) && Offset >= 0 && Offset/23 < MIN (14,mChoiceCount)) {
+      mChoice = mChoiceTop + Offset/23;
+      CloseChoice (TRUE);
+    } else CloseChoice (FALSE);
+    return;
+  }
   if (gModal != MODAL_NONE) {
     for (I = 0; I < gModalBtnCount; I++) {
       if (RectContains (gModalBtnRects[I], X, Y)) {
@@ -2741,6 +2821,24 @@ HandleMouseClick (
     return;
   }
 
+  if (mClassic && !mDetails) {
+    if (X >= 93 && X < 194 && Y >= 692 && Y <= 732) {
+      EFI_KEY_DATA Back;
+      ZeroMem (&Back, sizeof (Back));
+      Back.Key.ScanCode = SCAN_ESC;
+      HandleKey (&Back);
+      return;
+    }
+    if (mHome && X >= 54 && X <= 743) {
+      for (I = 0; I < ARRAY_SIZE (mHomeY); I++) {
+        if (Y >= mHomeY[I] && Y < mHomeY[I]+22) {
+          mHomeIndex = (INT32)I;
+          OpenHomeItem ();
+          return;
+        }
+      }
+    }
+  }
   for (I = 0; I < TAB_COUNT; I++) {
     if (RectContains (gTabRects[I], X, Y)) {
       SwitchTab ((T5810_TAB_ID)I);
@@ -2754,7 +2852,7 @@ HandleMouseClick (
     INT32  ClickedRow = gScrollTop + ((Y - gListAreaRect.Y) / gListRowHeight);
     if (ClickedRow >= 0 && ClickedRow < (INT32)gTabItemCount) {
       if (ClickedRow == gSelIdx) {
-        EditSelectedItem (+1);
+        if (!(mClassic && !mDetails && OpenChoice ())) EditSelectedItem (+1);
       } else {
         gSelIdx      = ClickedRow;
         gNeedsRedraw = TRUE;
@@ -2968,6 +3066,8 @@ UefiMain (
               Values[0], Values[1], Values[2], Values[3], Values[4]);
   }
 #endif
+  mClassic = (BOOLEAN)(gFb.Width == 1024 && gFb.Height == 768);
+  if (mClassic) SwitchTab (TAB_OC_POWER);
   // Initial render
   RebuildTabItems ();
   RenderFrame ();

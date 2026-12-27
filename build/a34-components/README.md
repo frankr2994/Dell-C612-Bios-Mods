@@ -12,7 +12,7 @@ The CPU experiments preserve all five CPU signatures, maintain the existing FFS 
 
 ## Reproduce
 
-Use the original local workspace with the A34 factory region, F23f mod, EDK2 BaseTools, UEFIExtract and previously built p4v5 production binaries and dependencies. Run the following commands from this Dell worktree. The application hash pins the reviewed production build. Recheck the reviewed binary and update the pin deliberately when the GUI changes.
+Use the original local workspace with the A34 factory region, F23f mod, EDK2 BaseTools, UEFIExtract and previously built p4v5 production binaries and dependencies. The [classic Setup build](../p3v5/README.md) requires the owner's local frame and font. Run the following commands from this Dell worktree. The application hash pins the reviewed production build. Recheck the reviewed binary and update the pin deliberately when the GUI changes.
 
 ```powershell
 python -B build/p3v5/compile.py real

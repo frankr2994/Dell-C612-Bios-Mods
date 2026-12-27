@@ -1,10 +1,18 @@
 # Precision T5810 A34 Setup 3.5
 
+## Classic preview
+
+Double-click [Preview-Classic.cmd](Preview-Classic.cmd) to open the unlocked v3 virtual machine. A 1024×768 GOP mode selects the classic layout. The original diagnostic renderer remains available with F2 or when that GOP mode is unavailable. The preview uses simulated components and private virtual disks.
+
+Use Left and Right for tabs, Up and Down for rows, Enter to open a submenu or choice list, and Esc to cancel or go back. Space and +/- adjust settings directly. Press 4 for Peripherals, V for PCI slot details, F6 for sensors and F10 to review edits. The preview uses a separate virtual variable file under `runs/classic-unlocked`.
+
+The classic build uses the owner's local `261226204314.BMP` frame and Windows Verdana glyphs. Keep the generated header and binaries local. The reference supplies the frame, branding, tab artwork and background texture. The EFI application draws the settings, clock, selection stripe, menus and values. Run `python compile.py unlocked` from this directory to rebuild. The local build requires Pillow with FreeType support, the original BMP in the workspace root, and the same font file to reproduce the reviewed EFI hash.
+
 This standalone, write-locked UEFI application extends [the slot inspector](../p3v4/README.md). It uses [ConfigLib 2.2](../p2v2/README.md) and the existing [DXE size policy](../p4v5/DxePkg/ReBarHook.c). The physical target cannot commit changes. QEMU fixtures can write their private virtual stores. This package contains no SPI image.
 
 ## Re-Size BAR Support
 
-Open **4 · PCIe & Storage** and press Enter on **Re-Size BAR Support**. The switch checks for a PCIe Resizable BAR capability with advertised sizes and loaded Setup stores. Each transition from Off to On stages the following preset. A failed stage restores the entire preceding edit session.
+Open **Peripherals** with **4**, press Enter on **Re-Size BAR Support**, select Enabled and press Enter. The switch checks for a PCIe Resizable BAR capability with advertised sizes and loaded Setup stores. Each transition from Off to On stages the following preset. A failed stage restores the entire preceding edit session.
 
 | Setting | Initial selection | Purpose |
 |---|---|---|
@@ -43,4 +51,4 @@ The unlocked fixture begins with both 64-bit controls off, Small allocation, a 4
 
 ## Verification record
 
-QEMU/OVMF passed 59 checks on December 27, 2026. The write-locked build passed 5, locked v3 passed 18, v4 passed 12 and unlocked v3 passed 24. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 47,498 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.
+QEMU/OVMF passed 62 checks on December 27, 2026. The write-locked build passed 5, locked v3 passed 18, v4 passed 12 and unlocked v3 passed 27. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 212,812 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.

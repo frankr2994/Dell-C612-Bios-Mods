@@ -52,7 +52,7 @@ FbInit (
     return EFI_UNSUPPORTED;
   }
 
-  // Prefer 1280x720, then 1024x768, else best >= 800x600 mode (capped <= 1920x1200).
+  // The board's classic interface uses the native 1024x768 GOP mode.
   for (Mode = 0; Mode < Gop->Mode->MaxMode; Mode++) {
     Info     = NULL;
     InfoSize = 0;
@@ -78,10 +78,10 @@ FbInit (
   }
 
   TargetMode = Gop->Mode->Mode;
-  if (Best1280 != MAX_UINT32) {
-    TargetMode = Best1280;
-  } else if (Best1024 != MAX_UINT32) {
+  if (Best1024 != MAX_UINT32) {
     TargetMode = Best1024;
+  } else if (Best1280 != MAX_UINT32) {
+    TargetMode = Best1280;
   } else if (BestOther != MAX_UINT32 &&
              (Gop->Mode->Info->HorizontalResolution < 800U || Gop->Mode->Info->VerticalResolution < 600U))
   {

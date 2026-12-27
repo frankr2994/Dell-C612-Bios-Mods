@@ -11,7 +11,7 @@ import spec
 import verify
 
 BOARD = spec.BOARDS["t5810"]
-GUI = "8a877f7e820609248e7bb02add64b01f222ece69aa830fe6b463efcd4189bab4"
+GUI = "56fc1069817716b98d427fdffe421adb2c4d9ee5da0368cb4b9bf6af871fab42"
 INIT = "34878eb44ef5ac9399e96f268eb618bc30d798e749ec0c60981bc65a34cb1d73"
 NVME = "81fcdcded2a988bd87f73b418e51e3fffdde303386330aae95ad26bf6bb88c89"
 

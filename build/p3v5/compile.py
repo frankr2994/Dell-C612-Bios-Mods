@@ -13,6 +13,7 @@ if not __debug__:
 
 here = Path(__file__).resolve().parent
 os.chdir(here)
+subprocess.run([sys.executable, "classic_assets.py"], check=True)
 tools = next(root / "toolchain" for root in here.parents if (root / "toolchain/edk2/edksetup.bat").exists())
 
 # Regenerate font header deterministically if absent.

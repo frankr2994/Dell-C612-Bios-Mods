@@ -94,7 +94,7 @@ def convert_ppm_to_png(ppm: Path, png: Path) -> tuple[int, int, int]:
 
 def run_interactive(mode: str, fresh: bool = False) -> None:
     assert mode in ["real", "v4", "v3", "unlocked"]
-    out = Path("runs") / f"interactive-{mode}"
+    out = Path("runs") / f"classic-{mode}"
     out.mkdir(parents=True, exist_ok=True)
     exe = Path("bin") / mode / "EFI/BOOT/BOOTX64.EFI"
     assert exe.exists(), f"Missing binary {exe}; run compile.py first."
@@ -108,6 +108,8 @@ def run_interactive(mode: str, fresh: bool = False) -> None:
     cmd = [
         str(QEMU_DIR / "qemu-system-x86_64.exe"),
         "-machine", "q35,accel=tcg",
+        "-name", "T5810 Classic Setup - OVMF Preview",
+        "-rtc", "base=localtime",
         "-cpu", "qemu64",
         "-vga", "std",
         "-m", "512",
@@ -257,14 +259,14 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
         if mode == "real":
             p, info = sess.screendump("real_dashboard.png")
             shots.append(p)
-            chk(info[0] == 1280 and info[1] == 720, f"real_dashboard_gop_1280x720 ({info[0]}x{info[1]})")
+            chk(info[0] == 1024 and info[1] == 768, f"real_dashboard_gop_1024x768 ({info[0]}x{info[1]})")
             sess.send_key("f12")
 
             # Switch to OC & Power, move to Turbo Mode (editable in preview), stage an edit in RAM, open F10 and attempt Commit -> must be Write Protected
             sess.send_key("2")
             for _ in range(4):
                 sess.send_key("down", wait_s=0.3)
-            sess.send_key("ret")
+            sess.send_key("spc")
             sess.send_key("f10")
             sess.send_key("c", wait_s=0.9)
             p, _ = sess.screendump("real_f10_write_protected.png")
@@ -290,7 +292,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
         elif mode == "v4":
             p, info = sess.screendump("v4_dashboard.png")
             shots.append(p)
-            chk(info[0] == 1280 and info[1] == 720, f"v4_dashboard_1280x720 ({info[0]}x{info[1]})")
+            chk(info[0] == 1024 and info[1] == 768, f"v4_dashboard_1024x768 ({info[0]}x{info[1]})")
             sess.send_key("f12", wait_s=2.0)
             sess.send_key("f8", wait_s=1.0)
             sess.send_key("4")
@@ -329,7 +331,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             bmp = read_esp_file(capture, "T5810001.BMP")
             chk(bmp is not None and bmp[:2] == b"BM", "usb_bmp_created")
             with Image.open(io.BytesIO(bmp)) as screen:
-                chk(screen.size == (1280, 720) and screen.getbbox() is not None, "usb_bmp_decoded")
+                chk(screen.size == (1024, 768) and screen.getbbox() is not None, "usb_bmp_decoded")
             report = read_esp_file(capture, "T5810000.TXT") or b""
             chk(b"Above 4G Decoding" in report and b"PCI " in report and b"mock=1" in report,
                 "usb_report_has_settings_and_pci")
@@ -343,10 +345,10 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             # edit OC profile & save slot 3, verify persisted 240B T5810ModConfig CRC32 + TBU=1.
             p, info = sess.screendump("v3_dashboard_stock.png")
             shots.append(p)
-            chk(info[0] == 1280 and info[1] == 720, f"v3_dashboard_1280x720 ({info[0]}x{info[1]})")
+            chk(info[0] == 1024 and info[1] == 768, f"v3_dashboard_1024x768 ({info[0]}x{info[1]})")
 
             sess.send_key("2")
-            sess.send_key("ret", wait_s=0.7)  # Row 0 = Haswell-EP v3 TBU Mode: 0 -> 1
+            sess.send_key("spc", wait_s=0.7)  # Row 0 = Haswell-EP v3 TBU Mode: 0 -> 1
             p, _ = sess.screendump("v3_oc_power_tbu_warn.png")
             shots.append(p)
 
@@ -437,7 +439,21 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
         elif mode == "unlocked":
             p, info = sess.screendump("unlocked_dashboard.png")
             shots.append(p)
-            chk(info[0] == 1280 and info[1] == 720, f"unlocked_dashboard_1280x720 ({info[0]}x{info[1]})")
+            chk(info[0] == 1024 and info[1] == 768, f"unlocked_dashboard_1024x768 ({info[0]}x{info[1]})")
+            sess.send_key("minus")
+            sess.send_key("equal")
+            sess.send_key("down")
+            sess.send_key("ret")
+            shots.append(sess.screendump("classic_voltage.png")[0])
+            sess.send_key("esc")
+            sess.send_key("right")
+            shots.append(sess.screendump("classic_system.png")[0])
+            sess.send_key("left")
+            shots.append(sess.screendump("classic_home_return.png")[0])
+            with Image.open(out / "classic_home_return.png") as home, Image.open(out / "classic_system.png") as system:
+                chk(home.getpixel((110, 97)) != system.getpixel((110, 97)) and
+                    home.getpixel((208, 97)) != system.getpixel((208, 97)),
+                    "active_underline_moves_between_tabs")
 
             sess.send_key("f9")
             sess.send_key("right", wait_s=0.5)
@@ -452,11 +468,19 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
 
             # Stage an edit on C75 or OC Feature (row 0 = OverClocking Feature -> toggle, or down to C75)
             sess.send_key("down")  # C75 Overclocking Lock
-            sess.send_key("ret")   # Toggle C75 inverted polarity!
+            sess.send_key("spc")   # Toggle C75 inverted polarity!
 
             # PCIe & Storage tab: show ReBAR GPU + edit ReBAR Enable
             sess.send_key("4")
-            sess.send_key("ret")   # Toggle T5810ModConfig ReBAR Enable
+            sess.send_key("ret")
+            sess.send_key("down")
+            shots.append(sess.screendump("classic_rebar_choices.png")[0])
+            sess.send_key("ret")
+            sess.send_key("down")
+            sess.send_key("ret")
+            sess.send_key("down")
+            sess.send_key("esc")   # cancel the size change
+            sess.send_key("up")
             p, _ = sess.screendump("unlocked_pcie_rebar.png")
             shots.append(p)
 
@@ -468,15 +492,15 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             sess.send_key("esc")
             sess.send_key("4")
             # Disabling retains shared fields. Re-enable and customize the cap.
-            for key in ("ret", "ret", "down", "ret", "down", "down", "ret"):
+            for key in ("spc", "spc", "down", "spc", "down", "down", "spc"):
                 sess.send_key(key, wait_s=0.35)
             # Above 4G is now off. F10 must refuse before writing any store.
-            for key in ("f10", "c", "esc", "ret", "up", "up", "up"):
+            for key in ("f10", "c", "esc", "spc", "up", "up", "up"):
                 sess.send_key(key, wait_s=0.35)
 
             sess.send_key("down")
             sess.send_key("down")
-            sess.send_key("ret")
+            sess.send_key("spc")
             shots.append(sess.screendump("nvme_experimental.png")[0])
             sess.send_key("up")  # Keep the existing inspector navigation anchored at row 2.
             sess.send_key("v")
@@ -490,7 +514,8 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             for _ in range(3):
                 sess.send_key("down", wait_s=0.25)
             shots.append(sess.screendump("port_policy.png")[0])
-            sess.send_key("ret")
+            sess.send_key("spc")
+            sess.send_key("esc")  # Return from detailed slot inspector.
             # Open F10 Save & Exit Diff Modal -> capture before commit
             sess.send_key("f10")
             p, _ = sess.screendump("unlocked_f10_diff_modal.png")
@@ -517,6 +542,11 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk("TOPOLOGY checks=14 q35=1 nvme=0" in log1, "slot_fixtures_and_live_q35_walk")
             chk("EDIT_BLOCKED fid=101 reason=Read-only firmware reference" in log1, "port_speed_read_only")
             chk("EDIT nvme=1" in log1 and modcfg_unl[15] == 1, "nvme_opt_in_saved")
+            chk("CHOICE open=Re-Size BAR Support count=2" in log1 and
+                "CHOICE open=Re-Size BAR Size Limit count=9" in log1, "classic_value_menus")
+            first_page = log1.split("TAB id=1 items=70 hidden=0")[1]
+            chk("EDIT" not in first_page and "CHOICE" not in first_page,
+                "classic_home_ignores_hidden_edits")
             chk(log1.count("REBAR preset staged") == 2 and "EDIT modcfg_rebar=0" in log1,
                 "rebar_toggle_stages_defaults")
             chk("TAB id=7" in log1 and "TAB id=6 items=" in log1 and "NAV save review" in log1,

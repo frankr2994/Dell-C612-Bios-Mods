@@ -1,5 +1,11 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-27 · Classic setup preview
+
+Use [Preview-Classic.cmd](build/p3v5/Preview-Classic.cmd) for the interactive local unlocked-v3 fixture. The classic layout uses the owner's 1024×768 Gigabyte frame and proportional type, starts at M.I.T., and opens value lists with Enter. F2 retains the detailed inspector. Other GOP sizes retain the earlier dashboard. See [build requirements](build/p3v5/README.md) for local assets. Never package the private artwork or the resulting binaries for release.
+
+All 62 QEMU checks and 5 component tests passed. The updated production GUI is write-locked. The local offline stock-CPU region has SHA-256 `81d0b1733bd365e83b097207e3aa114bc8739b7410256c529e62568c7a20502e` and passed the 13-volume audit. The physical checkpoint below still applies.
+
 ## 2026-12-27 · Setup 3.5 and component experiments
 
 The [Setup GUI](build/p3v5/README.md) and [offline component builds](build/a34-components/README.md) live on `feature/t5810-setup`. The GUI passed 59 QEMU checks across four profiles. F8 exports a PCI report and F12 exports a screenshot to a single removable FAT32 volume. The newly packed 8 MiB factory region uses the write-locked p4v5 pair with the new GUI and original early CPU store. It has no active F2 interception. The last active WithTBU experiment remains p5v5.
