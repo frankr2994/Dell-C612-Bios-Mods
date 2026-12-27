@@ -25,19 +25,21 @@ Quick-reference comparison for **Intel Xeon E5 v3 (Haswell-EP, CPUID `0x306F2`)*
 | `MSR 0x1AD` | `MSR_TURBO_RATIO_LIMIT` | Package | 1C..8C ratio bytes (`[7:0]`..`[63:56]`) | Same | LSB = 1 active core, MSB = 8 active cores. |
 | `MSR 0x1AE` | `MSR_TURBO_RATIO_LIMIT1` | Package | 9C..16C ratio bytes (`[7:0]`..`[63:56]`) | Same | Covers up to 16 active cores. |
 | `MSR 0x1AF` | `MSR_TURBO_RATIO_LIMIT2` | Package | 17C..18C bytes (`[15:0]`), **`[63]` Semaphore** | Additional core ratio bytes (**NOT** selector!) | **Critical:** v3 uses `0x1AF[63]` as semaphore; v4 uses `0x1AC[63]`. |
-| `MSR 0x1AC` | `MSR_TURBO_RATIO_LIMIT_CORES` / Selector | Package | Not used as v3 TBU selector | **`[63]` Package Override Selector** (`0`=factory, `1`=override) | Bits `[62:0]` reserved on `06_4F` selector usage. |
-| `MSR 0x61E` | `MSR_CONFIG_TDP` / BCLK Strap-related | Package | Checked in PEI/ICC clock flows | Checked by F23c `GenericComponentPei` (`0xFFC2945C`) | Guarded read only; verify on live hardware. |
+| `MSR 0x1AC` | `MSR_TURBO_RATIO_LIMIT_CORES` / Selector | Package | Not used as v3 TBU selector | **`[63]` Package Override Selector** (`0`=factory, `1`=override) | Bits `[62:0]` reserved. On locked `0x406F1` (E5-2697A v4), bit `63` self-clears within ~1–50 ms at **both** Rev `0` and `0x0B000041` while clamping upward requests to factory bins. |
+| `MSR 0x61E` | `CR_PCIE_PLL_RATIO` (BCLK Strap) | Package | Checked in PEI/ICC clock flows | `#GP(0)` on locked `0x406F1` even pre-`RST_CPL1` & Rev `0` | Empirically proven hardware-fused off on E5-2697A v4 (`UD4PLAB-002`); always `#GP`-guard reads and never write unguarded. |
 
 ---
 
-## 3. Power, Uncore & OC Mailbox (FIVR)
+## 3. Power, Uncore, C-States & OC Mailbox (FIVR)
 
 | Register | Name | Scope | Layout / Fields | Notes |
 |---|---|---|---|---|
-| `MSR 0x150` | `MSR_OC_MAILBOX` | Package | `[63]` `RUN_BUSY`; `[47:40]` Domain (`0`=Core, `2`=Ring/CLR, `3`=SA); `[39:32]` Cmd/Status; `[31:0]` Data | Poll `[63] == 0` (<= 1000 iterations); require `[39:32] == 0`. Cmd `0x01` = Caps, `0x10`/`0x11` = Read/Write V/F (`[31:21]` signed 11-bit `1/1024 V`). |
+| `MSR 0xE2` | `PKG_CST_CONFIG_CONTROL` | Thread / Pkg | `[2:0]` Pkg C-Limit (`0`=C0/C1, `1`=C2, `3`=C6); `[15]` Lock; `[16]` **AutoCstate** | On RDIMM Broadwell-EP, setting `[2:0]=0` (`C0/C1`, avoids `BDF8` pkg-C6 risk) + `[16]=1` with Core C3/C6 enabled unlocks `>93%` hardware C2/C6 residency and full `36×` light-load turbo. |
+| `MSR 0x150` | `MSR_OC_MAILBOX` | Package | `[63]` `RUN_BUSY`; `[47:40]` Domain (`0`=Core, `2`=Ring/CLR, `3`=SA); `[39:32]` Cmd/Status; `[31:0]` Data | Open (`st=00`) in PEI & DXE on `0x406F1` at Rev `0` and `0x0B000041`: `cmd=01` Core=`0x224` (`36×`, `Ratio OC=0`, `Voltage Override=1`), Ring=`0x21C` (`28×`, `Voltage Override=1`), `cmd=02`=`0x21222424`, `cmd=18/1A/1C` `st=0x1F`. |
 | `MSR 0x606` | `MSR_RAPL_POWER_UNIT` | Package | `[3:0]` Power unit (`1 / 2^val` W); `[12:8]` Energy unit; `[19:16]` Time unit | Read before scaling `MSR 0x610` PL1/PL2 watts. |
 | `MSR 0x610` | `MSR_PKG_POWER_LIMIT` | Package | `[14:0]` PL1; `[15]` PL1 En; `[16]` Clamp1; `[23:17]` Time1; `[46:32]` PL2; `[47]` PL2 En; **`[63]` Lock** | Once bit `63` is set, locked until reset. Grantley PCU also mirrors PL1/PL2 in MMIO/PCI CSR (`B:D:F` `Bus U : 30 : 0` + `0xE8`/`0xEC`). |
-| `MSR 0x620` | `MSR_UNCORE_RATIO_LIMIT` | Package | `[6:0]` Max Uncore (Ring) Ratio; `[14:8]` Min Uncore Ratio | Package-scoped; program per socket on 2S boards. |
+| `MSR 0x620` | `MSR_UNCORE_RATIO_LIMIT` | Package | `[6:0]` Max Uncore (Ring) Ratio; `[14:8]` Min Uncore Ratio | Package-scoped; program per socket on 2S boards. Accepts higher writes in `0x620` on `0x406F1`, but PCU clamps live Ring to the fused ceiling (`28×` on E5-2697A v4). |
+| `MSR 0x690` | `CORE_PERF_LIMIT_REASONS` | Package | `[10/26]` Multi-core Turbo; `[13/29]` Core P1; `[14/30]` Max N-Core Turbo; `[15/31]` Core Freq Limit | On locked Broadwell-EP under OS `36×` P0 requests, `0x80008000` / `0xA000A000` (bits 13–15 / 29–31) assert routinely during normal stock turbo operation (causes unlabeled yellow/red bars in ThrottleStop). |
 | `MSR 0x199` / `0x198` | `IA32_PERF_CTL` / `IA32_PERF_STATUS` | Core / Pkg | `[15:8]` Requested / Current P-state ratio | Useful for live frequency telemetry. |
 
 ---
