@@ -19,6 +19,10 @@ Use Enter or +/- to change a row. **F10** reviews changes. Disabling either requ
 
 The preset leaves boot mode, CSM, legacy ROM policy, MMIO Low, SR-IOV, bifurcation and the Dell UI gate untouched. The December 24 capture already uses UEFI with CSM off. Presence of a capable endpoint does not prove that the display adapter supports ReBAR. The saved setting is a request. Confirm actual GPU allocation after boot and resume before reporting active status.
 
+## USB capture
+
+Connect one writable removable FAT32 USB drive. F12 saves the current screen to a top-down BMP. F8 writes a text report with the requested settings, saved and staged PCI fields, and enumerated endpoints. These exports use the first unused file number from 000 to 999, separately for BMP and TXT. The application refuses fixed disks and ambiguous destinations. Keep screenshots and reports private.
+
 ## Offline verification
 
 Run from the Dell worktree with the existing VS2022, EDK2 and QEMU installation.
@@ -39,4 +43,4 @@ The unlocked fixture begins with both 64-bit controls off, Small allocation, a 4
 
 ## Verification record
 
-QEMU/OVMF passed 54 checks on December 27, 2026. The write-locked build passed 4, locked v3 passed 18, v4 passed 8 and unlocked v3 passed 24. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 45,934 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.
+QEMU/OVMF passed 59 checks on December 27, 2026. The write-locked build passed 5, locked v3 passed 18, v4 passed 12 and unlocked v3 passed 24. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 47,498 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.

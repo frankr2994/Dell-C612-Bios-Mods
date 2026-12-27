@@ -962,13 +962,13 @@ DrawChromeAndGetContentTop (
     FbHLine (&gFb, 0, Fy, W, COL_BORDER);
     if (gToastMsg[0] != '\0') {
       FbDrawText (&gFb, 14, Fy + 6, gToastMsg, gToastColor, W / 2 - 24, FALSE);
-      FbDrawText (&gFb, W / 2 + 8, Fy + 6, "[F5] Undo  [F6] Fans  [F7] BIOS  [F9] Profiles  [F10] Save  [Esc] Exit", COL_TEXT_DIM, W / 2 - 20, FALSE);
+      FbDrawText (&gFb, W / 2 + 8, Fy + 6, "[F5] Undo  [F6] Fans  [F8] Log  [F9] Profiles  [F10] Save  [F12] BMP", COL_TEXT_DIM, W / 2 - 20, FALSE);
     } else {
       FbDrawText (
         &gFb,
         14,
         Fy + 6,
-        "[Left/Right/Tab] Tabs  [Up/Down] Select  [Enter/+/-] Edit  [F5] Undo  [F6] Fans  [F7] BIOS  [F9] Profiles  [F10] Save & Exit  [F1/Shift+F2] Fallback  [ESC] Exit",
+        "[Enter] Edit   [F1] Fallback   [F5] Undo   [F6] Fans   [F7] BIOS   [F8] Report   [F9] Profiles   [F10] Save   [F12] Screenshot   [Esc] Exit",
         COL_TEXT_DIM,
         W - 28,
         FALSE
@@ -2593,6 +2593,8 @@ HandleModalKey (
   }
 }
 
+#include "UsbCapture.h"
+
 STATIC
 VOID
 HandleKey (
@@ -2604,6 +2606,11 @@ HandleKey (
   BOOLEAN  Shift  = (BOOLEAN)((Kd->KeyState.KeyShiftState & EFI_SHIFT_STATE_VALID) != 0 &&
                               (Kd->KeyState.KeyShiftState & (EFI_LEFT_SHIFT_PRESSED | EFI_RIGHT_SHIFT_PRESSED)) != 0);
 
+  if (Scan == SCAN_F12 || Scan == SCAN_F8) {
+    SaveCapture ((BOOLEAN)(Scan == SCAN_F12));
+    gNeedsRedraw = TRUE;
+    return;
+  }
   if (gModal != MODAL_NONE) {
     HandleModalKey (Kd);
     return;

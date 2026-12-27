@@ -12,6 +12,7 @@
   SlotFixtures.h
   GopDraw.c
   Telemetry.c
+  UsbCapture.h
   GuiApp.c
 
 [Sources.X64]
@@ -36,6 +37,8 @@
   T5810ConfigLib
 
 [Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
   gEfiDriverBindingProtocolGuid
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid

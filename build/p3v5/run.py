@@ -1,6 +1,7 @@
 """Automated QEMU/OVMF visual & functional verification suite (and interactive launcher) for T5810Gui.efi."""
 import argparse
 import hashlib
+import io
 import os
 import subprocess
 import sys
@@ -150,13 +151,24 @@ class QemuGuiSession:
             "-device", "qemu-xhci",
             "-device", "usb-kbd",
             "-device", "usb-mouse",
-            "-device", "usb-storage,drive=boot,bootindex=1",
+            "-device", "usb-storage,drive=boot,removable=off,bootindex=1",
         ]
         with (self.out / "nvme.img").open("wb") as fixture:
             fixture.truncate(32 << 20)
         cmd += ["-device", "pcie-root-port,bus=pcie.0,id=rp4,addr=3,slot=4,chassis=4",
                 "-drive", "if=none,id=nv,format=raw,file=nvme.img",
                 "-device", "nvme,drive=nv,serial=TEST0001,bus=rp4,bootindex=0"]
+        if self.out.name == "v4":
+            target = self.out / "capture.img"
+            with target.open("wb") as stream:
+                stream.truncate(64 << 20)
+            fat = PyFat()
+            fat.mkfs(str(target), 32, label="T5810EXPORT", volume_id=58104)
+            fat.close()
+            with PyFatFS(str(target)) as fs:
+                fs.writebytes("T5810000.BMP", b"existing")
+            cmd += ["-drive", "if=none,id=cap,format=raw,file=capture.img",
+                    "-device", "usb-storage,drive=cap,removable=on,bootindex=2"]
         self.log_fh = open(self.out / "qemu.txt", "wb")
         self.proc = subprocess.Popen(
             cmd, cwd=self.out, stdin=subprocess.PIPE, stdout=self.log_fh, stderr=self.log_fh
@@ -246,6 +258,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             p, info = sess.screendump("real_dashboard.png")
             shots.append(p)
             chk(info[0] == 1280 and info[1] == 720, f"real_dashboard_gop_1280x720 ({info[0]}x{info[1]})")
+            sess.send_key("f12")
 
             # Switch to OC & Power, move to Turbo Mode (editable in preview), stage an edit in RAM, open F10 and attempt Commit -> must be Write Protected
             sess.send_key("2")
@@ -269,6 +282,8 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             log = sess.stop()
 
             chk("canWrite=0" in log, "real_canWrite_is_0")
+            chk("USB capture unavailable" in log and read_esp_file(disk, "T5810000.BMP") is None,
+                "fixed_drive_capture_refused")
             chk("COMMIT status=Write Protected" in log, "real_commit_hard_blocked_write_protected")
             chk("END T5810GUI status=OK" in log, "real_clean_exit")
 
@@ -276,6 +291,8 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             p, info = sess.screendump("v4_dashboard.png")
             shots.append(p)
             chk(info[0] == 1280 and info[1] == 720, f"v4_dashboard_1280x720 ({info[0]}x{info[1]})")
+            sess.send_key("f12", wait_s=2.0)
+            sess.send_key("f8", wait_s=1.0)
             sess.send_key("4")
             sess.send_key("down")
             sess.send_key("v")
@@ -307,6 +324,15 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk("slot=4 depth=2 root=3.0 valid=1" in log and "owner=EDK2" in log, "live_root_and_owner")
             chk("arch=locked-v4" in log, "v4_archetype_locked_v4")
             chk("ucode=0xB000038 tbu=0" in log, "v4_ucode_and_tbu_zero")
+            capture = out / "capture.img"
+            chk(read_esp_file(capture, "T5810000.BMP") == b"existing", "usb_preserve_existing")
+            bmp = read_esp_file(capture, "T5810001.BMP")
+            chk(bmp is not None and bmp[:2] == b"BM", "usb_bmp_created")
+            with Image.open(io.BytesIO(bmp)) as screen:
+                chk(screen.size == (1280, 720) and screen.getbbox() is not None, "usb_bmp_decoded")
+            report = read_esp_file(capture, "T5810000.TXT") or b""
+            chk(b"Above 4G Decoding" in report and b"PCI " in report and b"mock=1" in report,
+                "usb_report_has_settings_and_pci")
             chk("TAB id=1 items=20 hidden=50" in log, "v4_oc_tab_hides_50_unlocked_and_tbu_fields")
             chk("TAB id=2 items=17 hidden=1" in log, "v4_memory_tab_hides_xmp_when_absent")
             chk("DXE_BLOCKED edit=10 reason=unsupported_arch tbu=0" in log, "v4_tbu_gated_off_in_f9")
