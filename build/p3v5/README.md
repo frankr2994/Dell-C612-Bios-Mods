@@ -1,0 +1,42 @@
+# Precision T5810 A34 Setup 3.5
+
+This standalone, write-locked UEFI application extends [the slot inspector](../p3v4/README.md). It uses [ConfigLib 2.2](../p2v2/README.md) and the existing [DXE size policy](../p4v5/DxePkg/ReBarHook.c). The physical target cannot commit changes. QEMU fixtures can write their private virtual stores. This package contains no SPI image.
+
+## Re-Size BAR Support
+
+Open **4 · PCIe & Storage** and press Enter on **Re-Size BAR Support**. The switch checks for a PCIe Resizable BAR capability with advertised sizes and loaded Setup stores. Each transition from Off to On stages the following preset. A failed stage restores the entire preceding edit session.
+
+| Setting | Initial selection | Purpose |
+|---|---|---|
+| Re-Size BAR Size Limit | Auto / Max | The driver chooses a supported size up to 32 GiB. A manual value is a ceiling. |
+| Above 4G Decoding | Enabled | Allows resources above the 32-bit address range. |
+| 64-bit PCI Resource Allocation | Enabled | Enables the Intel allocation setting. |
+| PCI MMIO Space Size | Dynamic | Starting allocation policy, adjustable. |
+| MMIO High Base | A34 default, 3 TiB | Starting address, adjustable. |
+| MMIO High Size | 256 GiB | Starting window, adjustable. |
+
+Use Enter or +/- to change a row. **F10** reviews changes. Disabling either required allocation control while ReBAR is on blocks the commit until you correct the conflict or switch ReBAR off. Off keeps the shared allocation controls. **F5 discards all unsaved edits**, including unrelated tuning. Enabling again resets the preset. Loading a ReBAR-enabled profile from Off stages the same dependencies and retains its saved size limit. Existing profiles do not contain the Dell MMIO fields.
+
+The preset leaves boot mode, CSM, legacy ROM policy, MMIO Low, SR-IOV, bifurcation and the Dell UI gate untouched. The December 24 capture already uses UEFI with CSM off. Presence of a capable endpoint does not prove that the display adapter supports ReBAR. The saved setting is a request. Confirm actual GPU allocation after boot and resume before reporting active status.
+
+## Offline verification
+
+Run from the Dell worktree with the existing VS2022, EDK2 and QEMU installation.
+
+```powershell
+python build/p3v5/compile.py real v3 v4 unlocked
+python build/p3v5/run.py real v3 v4 unlocked
+```
+
+The unlocked fixture begins with both 64-bit controls off, Small allocation, a 4 TiB base and 128 GiB window. The keyboard test enables, disables and re-enables the preset, edits the size limit, forces an Above 4G conflict, corrects it and checks all five native fields after reboot. The real build must reject writes.
+
+## Remaining integration
+
+- Match the Gigabyte seven-tab navigation and rendering, retain Dell fallback and distinguish requested settings from measured results.
+- Integrate CPU-specific v3 TBU and unlocked ratio controls, frequency, power, voltage, memory and cooling controls with per-board validation.
+- Verify Dell split policy against the physical slots, pre-enumeration GPU detection, BAR readback, multi-device allocation, resume and recovery. Review mixed-store failures before enabling physical writes. In-memory rollback cannot guarantee atomic writes across firmware variables.
+- Integrate diagnostics, profiles, change review, boot recovery and component versions. Use the component inventory at `research/x99-c612-firmware-components:docs/firmware/x99-c612-update-list.csv` to evaluate replacements separately. Keep the T5810-specific and shared C612 configuration formats distinct.
+
+## Verification record
+
+QEMU/OVMF passed 53 checks on December 27, 2026. The write-locked build passed 4, locked v3 passed 18, v4 passed 8 and unlocked v3 passed 23. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 44,211 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.
