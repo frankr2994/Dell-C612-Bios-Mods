@@ -32,11 +32,11 @@ The unlocked fixture begins with both 64-bit controls off, Small allocation, a 4
 
 ## Remaining integration
 
-- Match the Gigabyte seven-tab navigation and rendering, retain Dell fallback and distinguish requested settings from measured results.
+- Extend the seven-tab design. F6 shows fan telemetry, F7 shows live firmware readings and reference versions, and 6 opens the HII inspector. Validate the display adapter control values against OS resource assignments.
 - Integrate CPU-specific v3 TBU and unlocked ratio controls, frequency, power, voltage, memory and cooling controls with per-board validation.
 - Verify Dell split policy against the physical slots, pre-enumeration GPU detection, BAR readback, multi-device allocation, resume and recovery. Review mixed-store failures before enabling physical writes. In-memory rollback cannot guarantee atomic writes across firmware variables.
 - Integrate diagnostics, profiles, change review, boot recovery and component versions. Use the component inventory at `research/x99-c612-firmware-components:docs/firmware/x99-c612-update-list.csv` to evaluate replacements separately. Keep the T5810-specific and shared C612 configuration formats distinct.
 
 ## Verification record
 
-QEMU/OVMF passed 53 checks on December 27, 2026. The write-locked build passed 4, locked v3 passed 18, v4 passed 8 and unlocked v3 passed 23. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 44,211 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.
+QEMU/OVMF passed 54 checks on December 27, 2026. The write-locked build passed 4, locked v3 passed 18, v4 passed 8 and unlocked v3 passed 24. All five native preset fields were read back on the second unlocked boot. The write-locked EFI compressed to 45,934 bytes using the EDK2 compressor. These checks cover the GUI and virtual stores only.

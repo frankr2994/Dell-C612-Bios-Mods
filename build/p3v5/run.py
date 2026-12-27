@@ -434,6 +434,13 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             p, _ = sess.screendump("unlocked_pcie_rebar.png")
             shots.append(p)
 
+            sess.send_key("left")
+            shots.append(sess.screendump("bios_versions.png")[0])
+            sess.send_key("7")
+            shots.append(sess.screendump("power_limits.png")[0])
+            sess.send_key("right")
+            sess.send_key("esc")
+            sess.send_key("4")
             # Disabling retains shared fields. Re-enable and customize the cap.
             for key in ("ret", "ret", "down", "ret", "down", "down", "ret"):
                 sess.send_key(key, wait_s=0.35)
@@ -486,6 +493,8 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk("EDIT nvme=1" in log1 and modcfg_unl[15] == 1, "nvme_opt_in_saved")
             chk(log1.count("REBAR preset staged") == 2 and "EDIT modcfg_rebar=0" in log1,
                 "rebar_toggle_stages_defaults")
+            chk("TAB id=7" in log1 and "TAB id=6 items=" in log1 and "NAV save review" in log1,
+                "firmware_power_and_save_navigation")
             chk("EDIT modcfg_rebar_size=8" in log1, "rebar_size_edit_after_preset")
             chk("REBAR dependency conflict" in log1 and log1.count("COMMIT status=EFI_SUCCESS") == 1,
                 "rebar_conflict_blocked_before_commit")

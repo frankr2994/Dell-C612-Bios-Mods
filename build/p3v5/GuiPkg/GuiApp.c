@@ -6,6 +6,7 @@
 **/
 
 #include <Uefi.h>
+#include <Guid/GlobalVariable.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -38,7 +39,10 @@ typedef enum {
   TAB_PCIE      = 3,
   TAB_HW_FANS   = 4,
   TAB_RAW_HII   = 5,
-  TAB_COUNT     = 6
+  TAB_POWER     = 6,
+  TAB_FIRMWARE  = 7,
+  TAB_SAVE      = 8,
+  TAB_COUNT     = 9
 } T5810_TAB_ID;
 
 typedef enum {
@@ -195,6 +199,21 @@ STATIC INT32                              gMouseY       = 360;
 
 // Hit-test rectangles for mouse support
 STATIC T5810_RECT  gTabRects[TAB_COUNT];
+STATIC CONST T5810_TAB_ID mNav[] = {
+  TAB_OC_POWER, TAB_DASHBOARD, TAB_FIRMWARE, TAB_PCIE, TAB_MEMORY, TAB_POWER, TAB_SAVE
+};
+
+STATIC UINTN
+NavIndex (VOID)
+{
+  UINTN I;
+  if (gActiveTab == TAB_HW_FANS) return 1;
+  if (gActiveTab == TAB_RAW_HII) return 2;
+  for (I = 0; I < ARRAY_SIZE (mNav); I++) {
+    if (mNav[I] == gActiveTab) return I;
+  }
+  return 0;
+}
 STATIC T5810_RECT  gListAreaRect;
 STATIC INT32       gListRowHeight = 24;
 STATIC T5810_RECT  gModalBtnRects[4];
@@ -510,6 +529,11 @@ FieldBelongsToTab (
       return (BOOLEAN)(Desc->Category == T5810_CAT_CPU_OC ||
                        Desc->Category == T5810_CAT_POWER_CURRENT ||
                        Desc->Category == T5810_CAT_FIVR_VOLTAGE);
+    case TAB_POWER:
+      return (BOOLEAN)(Desc->Category == T5810_CAT_POWER_CURRENT ||
+                       Desc->Id == T5810_FID_CPU_C3_REPORT ||
+                       Desc->Id == T5810_FID_CPU_C6_REPORT ||
+                       Desc->Id == T5810_FID_ENERGY_EFFICIENT_TURBO);
     case TAB_MEMORY:
       return (BOOLEAN)(Desc->Category == T5810_CAT_MEMORY_ECC);
     case TAB_PCIE:
@@ -599,6 +623,13 @@ SwitchTab (
   )
 {
   if (NewTab >= TAB_COUNT) {
+    return;
+  }
+  if (NewTab == TAB_SAVE) {
+    gModal = MODAL_SAVE_F10;
+    gModalSel = 0;
+    gNeedsRedraw = TRUE;
+    LogEvent ("NAV save review\r\n");
     return;
   }
   gActiveTab = NewTab;
@@ -858,87 +889,34 @@ DrawChromeAndGetContentTop (
   INT32        Rx;
   UINTN        Pending;
   UINTN        I;
-  STATIC CONST CHAR8  *TabLabels[TAB_COUNT] = {
-    "1 Dashboard",
-    "2 OC & Power",
-    "3 Memory & ECC",
-    "4 PCIe & Storage",
-    "5 Hardware & Fans",
-    "6 Raw HII / Fallback"
+  STATIC CONST CHAR8 *TabLabels[] = {
+    "M.I.T.", "System", "BIOS", "Peripherals", "Chipset", "Power", "Save & Exit"
   };
+  EFI_TIME Clock;
+  INT32 Line;
+  CONST CHAR8 *Cpu = AsciiStrStr (gTel.CpuBrand, "E5-");
 
-  // Top Status Bar (38 px)
-  FbFillRect (&gFb, 0, 0, W, 38, COL_TOPBAR);
-  FbHLine (&gFb, 0, 37, W, COL_BORDER);
-
-  FbDrawText (&gFb, 14, 11, "T5810 A34 Custom UEFI", COL_TEXT, 200, TRUE);
-
-  // Archetype badge
-  {
-    T5810_CPU_ARCHETYPE  Arch = T5810ClassifyCpu (&gCaps);
-    UINT32               Bg = COL_ACCENT_SOFT, Bd = COL_ACCENT, Tx = COL_TEXT;
-    if (Arch == T5810_CPU_UNLOCKED_V3 || Arch == T5810_CPU_UNLOCKED_V4) {
-      Bg = COL_VERIFIED_BG; Bd = COL_VERIFIED_BD; Tx = COL_VERIFIED_TX;
-    } else if (Arch == T5810_CPU_LOCKED_V3) {
-      Bg = COL_PENDING_BG; Bd = COL_PENDING_BD; Tx = COL_PENDING_TX;
-    }
-    INT32  Bx = 204;
-    Bx += FbDrawBadge (&gFb, Bx, 9, T5810ArchetypeToString (Arch), Bg, Bd, Tx) + 8;
-
-    // Short CPU model (strip "Intel(R) Xeon(R) CPU " prefix if present)
-    CONST CHAR8  *CpuShort = gTel.CpuBrand;
-    CONST CHAR8  *XeonPtr  = AsciiStrStr (gTel.CpuBrand, "E5-");
-    if (XeonPtr != NULL) {
-      CpuShort = XeonPtr;
-    }
-    FbDrawText (&gFb, Bx, 11, CpuShort, COL_TEXT_DIM, W - Bx - 420, FALSE);
+  // Metallic header, firmware clock and persistent pending/write status.
+  for (Line = 0; Line < 38; Line++) {
+    UINT32 Red = (Line < 28) ? (UINT32)(7 + Line) : (UINT32)(44 - Line);
+    FbHLine (&gFb, 0, Line, W, (Red << 16) | 0x0304U);
   }
-
-  // Right-aligned status pills in Top Bar
-  Rx = W - 12;
-
-  // GOP resolution
-  AsciiSPrint (Buf, sizeof (Buf), "%ux%u", gFb.Width, gFb.Height);
-  Rx -= ((INT32)AsciiStrLen (Buf) * 8 + 12);
-  FbDrawBadge (&gFb, Rx, 9, Buf, COL_PANEL, COL_BORDER, COL_TEXT_DIM);
-  Rx -= 6;
-
-  // Write safety mode pill
-  if (T5810CanWriteNvram (&gCaps, NULL)) {
-    Rx -= (9 * 8 + 12);
-    FbDrawBadge (&gFb, Rx, 9, T5810_OVMF_MOCK_BUILD ? "OVMF MOCK" : "ACTIVE NV", COL_UNKNOWN_BG, COL_UNKNOWN_BD, COL_UNKNOWN_TX);
-  } else {
-    Rx -= (9 * 8 + 12);
-    FbDrawBadge (&gFb, Rx, 9, "READ-ONLY", COL_WARN_BG, COL_WARN_BD, COL_WARN_TX);
-  }
-  Rx -= 6;
-
-  // Pending changes pill
+  FbDrawText (&gFb, 18, 10, "PRECISION  T5810", COL_TEXT, 158, TRUE);
+  FbDrawText (&gFb, 168, 10, "A34", COL_ACCENT, 36, FALSE);
   Pending = GetTotalPendingCount ();
-  AsciiSPrint (Buf, sizeof (Buf), "Pending:%u", (UINT32)Pending);
-  Rx -= ((INT32)AsciiStrLen (Buf) * 8 + 12);
-  if (Pending > 0) {
-    FbDrawBadge (&gFb, Rx, 9, Buf, COL_PENDING_BG, COL_PENDING_BD, COL_PENDING_TX);
-  } else {
-    FbDrawBadge (&gFb, Rx, 9, Buf, COL_PANEL, COL_BORDER, COL_TEXT_DIM);
+  AsciiSPrint (Buf, sizeof (Buf), "%a   |   %u pending",
+               T5810_OVMF_MOCK_BUILD ? "OVMF MOCK" : "READ-ONLY", (UINT32)Pending);
+  Rx = W - 380;
+  FbDrawText (&gFb, 220, 10, Cpu ? Cpu : gTel.CpuBrand, COL_TEXT_DIM, Rx - 228, FALSE);
+  FbDrawText (&gFb, Rx, 10, Buf, COL_WARN_TX, 202, FALSE);
+  if (!EFI_ERROR (gRT->GetTime (&Clock, NULL))) {
+    AsciiSPrint (Buf, sizeof (Buf), "%02u/%02u/%04u  %02u:%02u",
+      (UINT32)Clock.Month, (UINT32)Clock.Day, (UINT32)Clock.Year,
+      (UINT32)Clock.Hour, (UINT32)Clock.Minute);
+    FbDrawText (&gFb, W - 156, 10, Buf, COL_TEXT, 152, FALSE);
   }
-  Rx -= 6;
-
-  // Active OC Profile pill
-  AsciiSPrint (Buf, sizeof (Buf), "Prof:%a", gModCfg.ActiveSettings.Name);
-  if (AsciiStrLen (Buf) > 22) {
-    Buf[22] = '\0';
-  }
-  Rx -= ((INT32)AsciiStrLen (Buf) * 8 + 12);
-  FbDrawBadge (&gFb, Rx, 9, Buf, COL_PANEL_ALT, COL_BORDER, COL_TEXT);
-  Rx -= 6;
-
-  // Safe Mode pill if active
-  if (gModCfg.Watchdog.SafeModeActive != 0) {
-    Rx -= (9 * 8 + 12);
-    FbDrawBadge (&gFb, Rx, 9, "SAFE MODE", COL_SAFE_BG, COL_SAFE_BD, COL_SAFE_TX);
-  }
-
+  FbHLine (&gFb, 0, 35, W, 0xAB1717);
+  FbHLine (&gFb, W / 4, 35, W / 2, 0xFF8371);
   Y = 38;
 
   // Conditional Crimson Safe Mode Banner (28 px)
@@ -956,38 +934,25 @@ DrawChromeAndGetContentTop (
     Y += 28;
   }
 
-  // Tab Navigation Bar (34 px)
-  FbFillRect (&gFb, 0, Y, W, 34, COL_TABBAR);
-  FbHLine (&gFb, 0, Y + 33, W, COL_BORDER);
-
-  {
-    INT32  TabX = 12;
-    for (I = 0; I < TAB_COUNT; I++) {
-      INT32    Tw     = (INT32)AsciiStrLen (TabLabels[I]) * 8 + 20;
-      BOOLEAN  Active = ((T5810_TAB_ID)I == gActiveTab);
-      BOOLEAN  Hover  = gMouseVisible && RectContains ((T5810_RECT){ TabX, Y + 4, Tw, 29 }, gMouseX, gMouseY);
-
-      gTabRects[I].X = TabX;
-      gTabRects[I].Y = Y + 4;
-      gTabRects[I].W = Tw;
-      gTabRects[I].H = 29;
-
-      if (Active) {
-        FbFillRect (&gFb, TabX, Y + 4, Tw, 29, COL_PANEL);
-        FbDrawRect (&gFb, TabX, Y + 4, Tw, 29, COL_BORDER);
-        FbFillRect (&gFb, TabX + 1, Y + 4, Tw - 2, 2, COL_ACCENT);
-        FbHLine (&gFb, TabX + 1, Y + 32, Tw - 2, COL_PANEL);
-        FbDrawText (&gFb, TabX + 10, Y + 11, TabLabels[I], COL_TEXT, Tw - 16, TRUE);
-      } else {
-        if (Hover) {
-          FbFillRect (&gFb, TabX, Y + 6, Tw, 26, COL_ROW_HOVER);
-        }
-        FbDrawText (&gFb, TabX + 10, Y + 11, TabLabels[I], Hover ? COL_TEXT : COL_TEXT_DIM, Tw - 16, FALSE);
-      }
-      TabX += Tw + 6;
-    }
+  for (Line = 0; Line < 34; Line++) {
+    FbHLine (&gFb, 0, Y + Line, W, (UINT32)(67 - Line) << 16 | 0x0306U);
   }
-
+  ZeroMem (gTabRects, sizeof (gTabRects));
+  for (I = 0; I < ARRAY_SIZE (mNav); I++) {
+    INT32 Tw = (W - 28) / (INT32)ARRAY_SIZE (mNav);
+    INT32 Tx = 14 + (INT32)I * Tw;
+    BOOLEAN Active = I == NavIndex ();
+    T5810_RECT *Rect = &gTabRects[mNav[I]];
+    *Rect = (T5810_RECT){Tx, Y, Tw, 34};
+    if (Active || (gMouseVisible && RectContains (*Rect, gMouseX, gMouseY))) {
+      FbFillRect (&gFb, Tx + 2, Y, Tw - 4, 31, 0x530503);
+    }
+    FbDrawText (&gFb, Tx + Tw / 2 - (INT32)AsciiStrLen (TabLabels[I]) * 4,
+                Y + 8, TabLabels[I], Active ? 0xFFDC16U : 0xFF9F31U, Tw - 4, Active);
+    FbFillRect (&gFb, Tx + 4, Y + 29, Tw - 8, 4, Active ? 0xFF2911U : 0x740A07U);
+    if (Active) FbHLine (&gFb, Tx + 8, Y + 30, Tw - 16, 0xFFFFBCU);
+  }
+  FbHLine (&gFb, 0, Y + 33, W, 0xBF110EU);
   Y += 34;
 
   // Footer Key-Hint Bar (28 px at bottom)
@@ -997,13 +962,13 @@ DrawChromeAndGetContentTop (
     FbHLine (&gFb, 0, Fy, W, COL_BORDER);
     if (gToastMsg[0] != '\0') {
       FbDrawText (&gFb, 14, Fy + 6, gToastMsg, gToastColor, W / 2 - 24, FALSE);
-      FbDrawText (&gFb, W / 2 + 8, Fy + 6, "[F5] Discard  [F9] Profiles  [F10] Save/Exit  [F1] Fallback  [ESC] Exit", COL_TEXT_DIM, W / 2 - 20, FALSE);
+      FbDrawText (&gFb, W / 2 + 8, Fy + 6, "[F5] Undo  [F6] Fans  [F7] BIOS  [F9] Profiles  [F10] Save  [Esc] Exit", COL_TEXT_DIM, W / 2 - 20, FALSE);
     } else {
       FbDrawText (
         &gFb,
         14,
         Fy + 6,
-        "[Left/Right/Tab] Tabs  [Up/Down] Select  [Enter/+/-] Edit  [F5] Discard  [F9] OC Profiles  [F10] Save & Exit  [F1/Shift+F2] Fallback  [ESC] Exit",
+        "[Left/Right/Tab] Tabs  [Up/Down] Select  [Enter/+/-] Edit  [F5] Undo  [F6] Fans  [F7] BIOS  [F9] Profiles  [F10] Save & Exit  [F1/Shift+F2] Fallback  [ESC] Exit",
         COL_TEXT_DIM,
         W - 28,
         FALSE
@@ -1328,7 +1293,7 @@ RenderInspectorPane (
     BOOLEAN  C6On     = FALSE;
     BOOLEAN  CStateWarn = IsTbuCStateWarningActive (&C3On, &C6On);
 
-    FbDrawText (&gFb, X + 12, Cy, "T5810ModConfig: Haswell-EP v3 TBU Mode", COL_TEXT, Tw, TRUE);
+    FbDrawText (&gFb, X + 12, Cy, "Turbo Boost Unlock (Xeon v3)", COL_TEXT, Tw, TRUE);
     Cy += 24;
 
     if (!LockedV3) {
@@ -1646,7 +1611,7 @@ RenderSettingsTab (
 
   // Left Settings Card
   {
-    CONST CHAR8  *CardTitle = "Settings";
+    CONST CHAR8  *CardTitle = "Power limits, current limits and CPU idle states";
     if (gActiveTab == TAB_OC_POWER) {
       CardTitle = "Overclocking, Turbo Ratios, Power Limits & FIVR Voltages";
     } else if (gActiveTab == TAB_MEMORY) {
@@ -1721,12 +1686,19 @@ RenderSettingsTab (
 
       FbFillRect (&gFb, LeftX + 6, Ry, LeftW - 12, gListRowHeight - 1, RowBg);
       if (IsSel) {
+        INT32 Stripe;
+        for (Stripe = 0; Stripe < gListRowHeight - 1; Stripe++) {
+          INT32 Dx;
+          for (Dx = 0; Dx < LeftW - 20; Dx += 8) {
+            FbHLine (&gFb, LeftX + 6 + Dx + (Stripe / 2) % 8, Ry + Stripe, 3, 0x310302U);
+          }
+        }
         FbFillRect (&gFb, LeftX + 6, Ry, 3, gListRowHeight - 1, COL_ACCENT);
       }
 
       if (Item->Kind == ITEM_KIND_TBU_V3) {
         BOOLEAN  LockedV3 = IsLockedV3 ();
-        Label = "T5810ModConfig: Haswell-EP v3 TBU Mode";
+        Label = "Turbo Boost Unlock (Xeon v3)";
         if (!LockedV3) {
           AsciiSPrint (ValStr, sizeof (ValStr), "Disabled (0)");
           BadgeTxt = "Unsupported"; GetStateColors (T5810_STATE_UNSUPPORTED, &Bg, &Bd, &Tx);
@@ -2256,6 +2228,91 @@ RenderModal (
 // ---------------------------------------------------------------------------
 STATIC
 VOID
+RenderFirmware (INT32 Top, INT32 Bottom)
+{
+  INT32 W = (INT32)gFb.Width - 24;
+  INT32 Half = (W - 12) / 2;
+  INT32 Y = Top + 12;
+  INT32 X = 24;
+  INT32 Right = X + Half + 12;
+  INT32 H = (Bottom - Top - 36) * 55 / 100;
+  INT32 Step = (H - 42) / 7;
+  INT32 Row = Y + 37;
+  CHAR8 B[100];
+  UINTN I;
+  UINTN Size = 1;
+  UINT8 Secure = 0;
+  EFI_GUID Global = EFI_GLOBAL_VARIABLE;
+  EFI_STATUS Status;
+  CONST CHAR8 *State;
+  DrawCard (12, Y, Half, H, "System firmware    /    Current boot");
+  DrawCard (Half + 24, Y, Half, H, "Dell A34 reference    /    Factory versions");
+  AsciiSPrint (B, sizeof (B), "%a %a", gTel.BiosVendor, gTel.BiosVersion);
+  DrawKvRow (X, Row, 152, Half - 24, "SMBIOS", B, COL_TEXT);
+  AsciiSPrint (B, sizeof (B), "0x%08X", gTel.MicrocodeRev);
+  DrawKvRow (X, Row + Step, 152, Half - 24, "CPU microcode", gTel.MicrocodeRevValid ? B : "Unavailable", COL_TEXT);
+  Status = gRT->GetVariable (L"SecureBoot", &Global, NULL, &Size, &Secure);
+  State = EFI_ERROR (Status) || Size != 1 || Secure > 1 ? "Unavailable" : (Secure ? "Enabled" : "Disabled");
+  DrawKvRow (X, Row + Step * 2, 152, Half - 24, "Secure Boot", State, COL_TEXT);
+  if (gStoresLiveLoaded) {
+    AsciiSPrint (B, sizeof (B), "UEFI %u   CSM %u   Legacy ROM %u",
+      (UINT32)gSession.SetupOriginal[0xDB], (UINT32)gSession.SetupOriginal[0x54],
+      (UINT32)gSession.SetupOriginal[0x25C]);
+  }
+  DrawKvRow (X, Row + Step * 3, 152, Half - 24, "A34 boot policy", gStoresLiveLoaded ? B : "Unavailable", COL_TEXT);
+  DrawKvRow (X, Row + Step * 4, 152, Half - 24, "NVMe preference",
+             (gModCfg.Edk2NvmeEnable ? "EDK2 requested" : "Dell default"), COL_TEXT);
+  DrawKvRow (X, Row + Step * 5, 152, Half - 24, "Setup build", "3.5   /   schema 0x0202", COL_TEXT);
+  DrawKvRow (X, Row + Step * 6, 152, Half - 24, "Firmware forms", "[6] Inspect HII packages", COL_ACCENT);
+  DrawKvRow (Right, Row, 176, Half - 24, "Intel ME", "9.1.45.3000", COL_TEXT);
+  DrawKvRow (Right, Row + Step, 176, Half - 24, "Intel RSTe SATA", "4.6.0.1018", COL_TEXT);
+  DrawKvRow (Right, Row + Step * 2, 176, Half - 24, "Intel LAN UNDI", "6.1.17", COL_TEXT);
+  DrawKvRow (Right, Row + Step * 3, 176, Half - 24, "Legacy PXE", "1.5.50", COL_TEXT);
+  DrawKvRow (Right, Row + Step * 4, 176, Half - 24, "Embedded controller", "A.13 (PFS)", COL_TEXT);
+  DrawKvRow (Right, Row + Step * 5, 176, Half - 24, "Xeon v3 / 306F2", "0x00000043", COL_TEXT);
+  DrawKvRow (Right, Row + Step * 6, 176, Half - 24, "Xeon v4 / 406F1", "0x0B000038", COL_TEXT);
+
+  Y += H + 12;
+  DrawCard (12, Y, W, Bottom - Y - 12, "Display adapters    /    PCIe Resizable BAR");
+  AsciiSPrint (B, sizeof (B), "Requested   %a      Size limit   %a      [4] Edit in Peripherals",
+    gModCfg.ActiveSettings.ReBarEnabled ? "Enabled" : "Disabled",
+    ReBarSizeCodeToStr (gModCfg.ActiveSettings.ReBarTargetSizeCode));
+  FbDrawText (&gFb, X, Y + 36, B, COL_ACCENT, W - 24, FALSE);
+  FbDrawText (&gFb, X, Y + 62, "Address         Vendor : Device      Link           First BAR control       Advertised sizes", COL_TEXT_DIM, W - 24, FALSE);
+  Row = Y + 86;
+  for (I = 0; I < gTel.PciCount && Row + 22 < Bottom - 42; I++) {
+    T5810_PCI_DEV_INFO *D = &gTel.PciDevs[I];
+    UINT32 Code = (D->ReBarCtrl >> 8) & 0x1FU;
+    CHAR8 Bar[32];
+    CHAR8 Sizes[96];
+    UINT32 K;
+    if ((D->ClassCode >> 16) != 3U) continue;
+    AsciiSPrint (Bar, sizeof (Bar), "%a", D->HasReBar ? "Unreadable" : "No capability");
+    Sizes[0] = 0;
+    if (D->HasReBar) {
+      if (((D->ReBarCaps >> 4) & (1U << Code)) != 0U) {
+        AsciiSPrint (Bar, sizeof (Bar), "BAR%u %u MiB", D->ReBarCtrl & 7U, 1U << Code);
+      }
+      for (K = 0; K < 28; K++) {
+        UINTN Used = AsciiStrLen (Sizes);
+        if ((D->ReBarCaps & (16U << K)) && Used + 12 < sizeof (Sizes)) {
+          AsciiSPrint (Sizes + Used, sizeof (Sizes) - Used, K >= 10 ? "%uG " : "%uM ",
+                       K >= 10 ? 1U << (K - 10) : 1U << K);
+        }
+      }
+    }
+    AsciiSPrint (B, sizeof (B), "%02X:%02X.%u         %04X : %04X          Gen%u x%-2u       %-22a  %a",
+      (UINT32)D->Bus, (UINT32)D->Dev, (UINT32)D->Fn, (UINT32)D->VendorId, (UINT32)D->DeviceId,
+      (UINT32)D->LinkSpeed, (UINT32)D->LinkWidth, Bar, Sizes);
+    FbDrawText (&gFb, X, Row, B, COL_TEXT, W - 24, FALSE);
+    Row += 23;
+  }
+  if (Row == Y + 86) FbDrawText (&gFb, X, Row, "No display adapter in the PCI snapshot.", COL_TEXT_DIM, W - 24, FALSE);
+  FbDrawText (&gFb, X, Bottom - 39, "Control values describe the boot snapshot. Check OS resource assignment separately.", COL_TEXT_DIM, W - 24, FALSE);
+}
+
+STATIC
+VOID
 RenderFrame (
   VOID
   )
@@ -2270,6 +2327,10 @@ RenderFrame (
     case TAB_DASHBOARD:
       RenderDashboard (TopY, BotY);
       break;
+    case TAB_FIRMWARE:
+      RenderFirmware (TopY, BotY);
+      break;
+    case TAB_POWER:
     case TAB_OC_POWER:
     case TAB_MEMORY:
     case TAB_PCIE:
@@ -2585,7 +2646,12 @@ HandleKey (
     return;
   }
 
-  // Direct tab shortcuts 1..6
+  if (Scan == SCAN_F6) { SwitchTab (TAB_HW_FANS); return; }
+  if (Scan == SCAN_F7) { SwitchTab (TAB_FIRMWARE); return; }
+  if (Ch == L'7') { SwitchTab (TAB_POWER); return; }
+  if (Ch == L'8') { SwitchTab (TAB_FIRMWARE); return; }
+  if (Ch == L'9') { SwitchTab (TAB_SAVE); return; }
+  // Keep the legacy shortcuts for bench scripts.
   if (Ch >= L'1' && Ch <= L'6') {
     SwitchTab ((T5810_TAB_ID)(Ch - L'1'));
     return;
@@ -2593,11 +2659,11 @@ HandleKey (
 
   // Tab switching via Left / Right / Tab
   if (Scan == SCAN_RIGHT || (Ch == CHAR_TAB && !Shift)) {
-    SwitchTab ((T5810_TAB_ID)((gActiveTab + 1) % TAB_COUNT));
+    SwitchTab (mNav[(NavIndex () + 1) % ARRAY_SIZE (mNav)]);
     return;
   }
   if (Scan == SCAN_LEFT || (Ch == CHAR_TAB && Shift)) {
-    SwitchTab ((T5810_TAB_ID)((gActiveTab + TAB_COUNT - 1) % TAB_COUNT));
+    SwitchTab (mNav[(NavIndex () + ARRAY_SIZE (mNav) - 1) % ARRAY_SIZE (mNav)]);
     return;
   }
 
@@ -2613,7 +2679,7 @@ HandleKey (
     return;
   }
 
-  if (gActiveTab == TAB_OC_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) {
+  if (gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) {
     if (gActiveTab == TAB_PCIE && (Ch == L'v' || Ch == L'V')) {
       ++mInventoryPage;
       gNeedsRedraw = TRUE;
@@ -2675,7 +2741,7 @@ HandleMouseClick (
     }
   }
 
-  if ((gActiveTab == TAB_OC_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) &&
+  if ((gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) &&
       RectContains (gListAreaRect, X, Y))
   {
     INT32  ClickedRow = gScrollTop + ((Y - gListAreaRect.Y) / gListRowHeight);
@@ -2914,6 +2980,7 @@ UefiMain (
 
     gBS->Stall (20000); // 20 ms cooperative poll slice
     TickCounter++;
+    if (TickCounter % 1500U == 0U) gNeedsRedraw = TRUE;
     if ((TickCounter % 75U) == 0U && gModal == MODAL_NONE &&
         (gActiveTab == TAB_DASHBOARD || gActiveTab == TAB_HW_FANS))
     {

@@ -3,7 +3,7 @@
   BASE_NAME                      = T5810Gui
   FILE_GUID                      = 5810D303-C612-4A34-8B2E-202612190003
   MODULE_TYPE                    = UEFI_APPLICATION
-  VERSION_STRING                 = 3.1
+  VERSION_STRING                 = 3.5
   ENTRY_POINT                    = UefiMain
 
 [Sources]
