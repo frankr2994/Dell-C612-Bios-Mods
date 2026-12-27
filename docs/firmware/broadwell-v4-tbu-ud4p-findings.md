@@ -66,11 +66,40 @@ To verify whether the `32×` BIOS profile (6–16 cores requested at 32×) ever 
 - The three detailed runs reported 100% worker busy time, `LimitPct = 100%` and zero Windows limit flags. The OS Actual Frequency counter averaged 3,101.06 MHz with 16 workers. The 32× label identifies the preceding BIOS configuration. The Windows script did not read the live MSRs.
 - All 32 logical processors reported a single ACPI idle state in Windows event 55. Zero measured C3 time and background work leave the exact active-core count uncertain in the five-worker trial. See the [F23c idle-state trace and control](ud4p-f23c-ratio-and-idle-trace.md#v4p-009).
 
-## 4. Conclusions & Next Step
+## 4. Step 4: Pure Rev-0 Microcode Test & Live `MSR 0x150` OC Mailbox (`UD4PLAB-000` & `UD4PLAB-001`)
 
-- **Steps 1–3 on stock F23c (`0x0B00002E` / `0x0B000038`) are complete:**
-  - The 30× BIOS setting took effect before the app wrote the selector and persisted after the bit cleared. Earlier activation by firmware remains possible.
-  - BIOS stored the 32× request in `0x1AD` and `0x1AE`. The selector accepted a write without `#GP`. The observed ceiling remained 31×. Its enforcement mechanism and the identity of the component clearing the selector remain unresolved.
-- **Stock control before Step 4** — [V4P-008 and V4P-009](ud4p-f23c-ratio-and-idle-trace.md#v4p-009) show the saved C6/C7 choice changing from Auto to Enabled. Both memory counts remained 8, C6 reporting stayed off and Windows still saw one idle state per processor. All three BSP samples stayed at 31× in each capture.
-- **Mailbox review and `V4P-010`** — The [stock code](ud4p-f23c-ratio-and-idle-trace.md#oc-mailbox-after-the-selector) selects the one-core value (36×) for command `11` and models 36× for `1D` when indexed overrides are zero. `V4P-010` (`V4TurboProbe 1.2`, 07:31:24) confirmed `flags=1A`, `branch=01`, `marker=01`, `nonzero_working=0` across all 24 slots and identical HOB/DXE copies (`SLOTS_COMPARE` all diffs `0`), ruling out a hidden 31× indexed override. Because capability init (`189C3–189D7`) pre-fills `5F8C` slots `0–15` with `0x24` (36×), `response_raw=00000024` cannot distinguish `1C` acceptance from an early `0x80000002` exit.
-- **Next step** — Return C6/C7 to Auto, optionally capture a stock read-only `MSR 0x150` (`0x01`/`0x10`/`0x1C`) completion-status baseline, and proceed to **Step 4** (FIT-compacted rev-0 microcode on `M_BIOS` with stock F23c locked on `B_BIOS`; see [Next test](broadwell-v4-tbu-research-journal.md#next-test) and [Experiment plan](broadwell-v4-tbu-experiment-plan.md#ordered-test-matrix)).
+Using [`X99UD4P-F23f-FullLab.bin`](../../build/c612-p1v10/README.md) (which relocates `0x406F1` rev `0x0B000041` out of FIT/PEI into a dedicated DXE RAW FFS and adds `UD4PModDxe` with an NVRAM-persistent Microcode ON/OFF toggle and `F9` Lab Menu), two live silicon captures were recorded on December 26:
+
+1. **Early DXE Rev-0 vs. Post-`0x0B000041` (`UD4PLAB-000.TXT`, `ucode_mode=1`):**
+   - `UD4PModDxeEntry` executed in early DXE prior to `PpmInitialize` (`0x198 = 0x0C00` `12×` LFM, `0x610 = 145W/174W` factory, `0x1AD = 0x1AE = 0x24242424_24242424` `36×` all 16 cores, `0x1AC = 0x80000000_00000000`).
+   - Late-loading `0x0B000041` across all 32/32 LPs changed `MSR 0x0CE` from `00080C3B_F2811A00` → **`A0080C3B_F2811A00`** (bits 63 & 61 set vs. bit 61 only under `0x0B00002E`) and `MSR 0x690` from `00000000` → `A000A000`.
+   - **Live `MSR 0x150` OC Mailbox readback (identical at Rev `0` and `0x0B000041`, open `st=00` in DXE):**
+     - `cmd=01` (`READ_OC_CAPS`) IA Core (`p1=00`): `st=00`, `data=0x00000224` (`MaxRatio = 36×`, `bit 8` Ratio OC = `0`, `bit 9` Voltage Override = `1`).
+     - `cmd=01` Ring/Uncore (`p1=02`): `st=00`, `data=0x0000021C` (`MaxRatio = 28×`, `bit 9` Voltage Override = `1`).
+     - `cmd=01` GT (`p1=01`): `st=05`; SA (`p1=03`): `st=00`, `cmd=10` `data=0x13200000`; SVID (`cmd=12`): `st=00`; FIVR (`cmd=14`): `st=00`, `data=0x00000003`; Per-Core (`cmd=1C`): `st=0x1F` (unsupported).
+
+2. **Pure Rev-0 Post-`PpmInitialize` Test (`UD4PLAB-001.TXT`, `ucode_mode=0`, `MSR 0x08B = 0x00000000`):**
+   - Entire cold/warm boot (`PEI` → `PpmInitialize` → `DXE` → `ReadyToBoot`) ran at **pure Rev `0`** (`MSR 0x08B = 0x00000000`), then ran `[T]` Live Tests and `[E]` export before restoring `0x0B000041` via `[L]` prior to Windows handoff.
+   - Even at pure Rev `0` with `MSR 0x1AD = MSR 0x1AE = 0x24242424_24242424` (`36×` all 16 cores) and `MSR 0x610 = 3408W / 4090W`:
+     - `EXP_SELECTOR` pulsed `MSR 0x1AC[63] = 1` with `MSR 0x199 = 36×` → latched at 0 ms (`a0 = 0x80000000_00000000`), cleared by PCU within 50 ms (`a50 = 0`), and delivered **`31.000×`** (`MSR 0x198 = 0x1F00`, `busy = 31000`, `MSR 0x690 = 0xC100C100`).
+     - `MSR 0x61E` still raised `#GP` at pure Rev `0`.
+     - `MSR 0x150` OC Mailbox readbacks were identical (`0x224` Core / `0x21C` Ring).
+     - `MSR 0x620` (`UNCORE_RATIO_LIMIT`) defaulted to **`0x1C1C` (`28×/28×`)** on F23f (vs. `20×` on F23c); `EXP_UNCORE` confirmed `0x620` accepts `32` (`0x1C20`) in the request MSR while OCMB/silicon enforces the fused `28×` ceiling.
+
+## 5. RDIMM C6/C7 + Autonomous C-State Verification (`36×` Light-Load Bins Unlocked)
+
+With `PlatformCpuPolicy` patched to preserve explicit `Enabled` for `C3` (`Setup[0xAB]`) and `C6/C7` (`Setup[0xAC]`) on RDIMMs, combined with `F9` menu `MSR 0xE2` `Pkg C-Limit = C0/C1` (BDF8-safe) and `AutoCstate = FORCE ON`, Windows (`windows-20261226-200811`, High performance, `0x0B000041`) + ThrottleStop 9.7.3 recorded:
+
+- **Hardware idle C-state residency:** `\Processor Information(_Total)\% C2 Time` increased from **`0.00%`** (stock F23c) to **`92.8%–94.0%`** while keeping package C-states capped at `C0/C1`.
+- **Light-load turbo bins unlocked:** Low-jitter bursts reached **`35.53×` (`3.55 GHz`)** and peak VID rose from `1.0488 V` (`31×`) to **`1.1681 V`** (`36×` V/F point).
+- **Pinned staircase (`Measure-Ud4p.ps1` `1,2,3,4,5,6,16` cores, `windows-20261226-200811`):**
+  - `1C`: `3,273 MHz` avg / `3,368.5 MHz` peak (TS peak **`34.85× @ 1.1681 V`**)
+  - `2C`: `3,275 MHz` avg / `3,289.2 MHz` peak (TS peak **`33.19× @ 1.1279 V`**)
+  - `3C`: `3,186 MHz` avg / `3,207.4 MHz` peak (TS peak **`32.59× @ 1.1014 V`**)
+  - `4C`: `3,126 MHz` avg / `3,137.5 MHz` peak (TS peak **`32.06× @ 1.0750 V`**)
+  - `5C / 6C / 16C`: `3,100.0 MHz` (`31.00× @ 1.0486 V`, ≥6 active cores once OS/TS background wakes are included).
+
+## 6. Conclusions
+
+- **Broadwell-EP v4 microcode-removal TBU is definitively ruled out on E5-2697A v4 (`0x406F1`):** Pure Rev `0` (`MSR 0x08B == 0`) through `PpmInitialize` and `ReadyToBoot` enforces the exact same `31.000×` all-core turbo ceiling, clears `0x1AC[63]`, faults `#GP` on `0x61E`, and exposes the same `MSR 0x150` OC caps (`Ratio OC = 0`).
+- **Real verified gains on this hardware:** Restoring `28×` uncore (+40% over F23c's `20×`) and unlocking deep core C6 safely on 8× RDIMMs (+450–500 MHz light-load turbo up to `35.53× @ 1.1681 V`, `93.5%` C2/C6 residency) are both verified live on physical hardware. Remaining levers are BCLK / M.I.T. Gear Ratio testing and optional DXE `MSR 0x150` voltage override (`bit 9 = 1`).

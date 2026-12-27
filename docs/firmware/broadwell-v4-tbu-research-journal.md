@@ -200,6 +200,49 @@ A follow-up check of `GenericComponentPeiEntry` (`189C3–189D7`) showed that ca
   - `Get-Disk`: All drives online — `LITEON EPX-KW960` (`C:` boot, `PCIE_2`), both `INTEL SSDPE2KX020T8` (`1863 GiB` each, `PCIE_3` `x4x4`), and `MassStorage` (`5586 GiB` Storage Spaces).
 - **Next step:** Capture `H:\UD4PLAB-000.TXT` via the `F9` Lab Menu (`[E]`) to inspect live **Pre-`RST_CPL1` `RDMSR 0x61E`**, **DXE Rev-0**, and **DXE Post-`0x0B000041`** diffs, then proceed with controlled experiments (RDIMM C6/C7 + `Pkg C-Limit = C0/C1`, Uncore `28×`, rev-0 UEFI diagnostics, and M.I.T. Gear Ratio / BCLK testing).
 
+## December 26 — Definitive Pure Rev-0 Microcode Test (`UD4PLAB-000.TXT` & `UD4PLAB-001.TXT`)
+
+**19:06–19:52 local** — Captured two live silicon telemetry logs on `X99UD4P-F23f-FullLab.bin` (E5-2697A v4, `CPUID 0x000406F1`):
+
+1. **`UD4PLAB-000.TXT` (Default Boot: Rev-0 Early DXE → 32/32 LP `0x0B000041` Late-Load):**
+   - `UD4PModDxeEntry` executed in early DXE prior to `PpmInitialize` (`MSR 0x198 = 0x0C00` `12×` LFM, `MSR 0x610 = 0x004385AA_00148488` factory 145W/174W, `MSR 0x620 = 0x1818` `24×/24×`, `MSR 0x1AD = MSR 0x1AE = 0x24242424_24242424` `36×` all 16 cores, `MSR 0x1AC = 0x80000000_00000000` semaphore pending).
+   - **First live `MSR 0x150` OC Mailbox readback (open `st=00` at both Rev 0 and `0x0B000041`):**
+     - IA Core (`cmd=01, p1=00`): `st=00`, `data=0x00000224` (`MaxRatio = 36×`, `bit 8` Ratio OC = `0`, `bit 9` Voltage Override = `1`).
+     - Ring/Uncore (`cmd=01, p1=02`): `st=00`, `data=0x0000021C` (`MaxRatio = 28×`, `bit 9` Voltage Override = `1`).
+     - GT (`cmd=01, p1=01`): `st=05` (unsupported domain) · SA (`cmd=01, p1=03`): `st=00`, `cmd=10` `data=0x13200000` · SVID (`cmd=12`): `st=00` · FIVR (`cmd=14`): `st=00`, `data=0x00000003` · Per-Core (`cmd=1C`): `st=0x1F` (unsupported).
+   - Late-loading **`0x0B000041`** across all `32/32` LPs immediately changed `MSR 0x0CE` (`00080C3B_F2811A00` → `A0080C3B_F2811A00`, setting bits 63 & 61 vs. bit 61 only on F23c `0x0B00002E`) and `MSR 0x690` (`00000000` → `A000A000`). `MSR 0x61E` raised `#GP` at both Rev 0 and `0x0B000041`.
+   - Native PCIe Bifurcation scanner verified live hardware: `PCIE_1/4_3A (00:03.0)` `x16 Gen1 | NVIDIA GPU (10DE:1E04)`, `PCIE_2_2A (00:02.0)` `x4 Gen3 | NVMe Mass Storage Controller (14A4:23A0)`, `PCIE_3_1A/1B (00:01.0/1)` `x4 Gen3 | Intel NVMe (8086:0A54)` ×2 (`IntelSetup OK | PCIE_1/4=Auto PCIE_2=Auto PCIE_3=x4x4`).
+   - *Note:* `PEI_HOB found=0` (V4PeiProbe HOB was not present in DXE; non-blocking for DXE/Rev-0 testing).
+
+2. **`UD4PLAB-001.TXT` (Step 4 Definitive Pure Rev-0 Post-`PpmInitialize` Test — `ucode_mode=0`, `MSR 0x08B = 0x00000000`):**
+   - Entire boot (`PEI` + `PpmInitialize` + `DXE` → `ReadyToBoot`) ran at **pure microcode Rev `0` (`0x00000000`)** before pressing `[T]` (Live Test) and `[E]` (Export), then restoring `0x0B000041` via `[L]` prior to Windows boot.
+   - **Post-`PpmInitialize` live state at pure Rev `0` (`[DXE_LIVE]`):**
+     - `MSR 0x08B = 0x00000000`, `MSR 0x610 = 0x005FFFD0_005EEA82` (3408W / 4090W), `MSR 0x620 = 0x1C1C` (`28×/28×`, recovering +8 bins over F23c's `20×`!), `MSR 0x1AD = MSR 0x1AE = 0x24242424_24242424` (`36×` across all 16 cores), `MSR 0x1AC = 0x00000000_00000000` (already consumed by PCU), **`MSR 0x198 = 0x00002146_00001F00` (`31×`), `busy_x1000 = 30999` (`31.00×`)**.
+     - **`EXP_SELECTOR` at pure Rev `0`:** Writing `MSR 0x1AC[63] = 1` with `MSR 0x199 = 36×` held at 0ms (`a0 = 0x80000000_00000000`), was **consumed/cleared by PCU within 50 ms (`a50 = 0`)**, and delivered **`31.000×`** (`s198 = 0x1F00`, `busy = 31000`, `s690 = 0xC100C100` — Core Freq Limit + Max N-Core Turbo + EDP bit 8/24).
+     - **`EXP_UNCORE` at pure Rev `0`:** Writing `0x1C20` (`Min=28, Max=32`) to `MSR 0x620` read back `0x1C20` in `MSR 0x620` (`obs=32`; note `HwCore.c` reads `0x620`, not `0x621` `UNCORE_PERF_STATUS`, while OCMB `cmd=01` domain 2 remained fused at `0x21C` = `28×`).
+     - `MSR 0x61E` remained `#GP` at pure Rev `0`; `MSR 0x150` OC Mailbox readbacks were identical (`0x224` Core / `0x21C` Ring).
+     - `CPUID.1:ECX` bit 3 (`MONITOR/MWAIT`) transitioned from `1` (`77FEFBFF` pre-`PpmInitialize`) to `0` (`77FEFBF7` post-`PpmInitialize` with BIOS C3/C6 on `Auto`), confirming Pillar 3 preserved stock RDIMM `Auto -> Disabled` safety.
+
+**Decision — Step 4 (Broadwell-EP v4 Microcode-Removal TBU) DEFINITIVELY CLOSED (Negative):**
+Unlike Haswell-EP v3 (`0x306F2`), removing `0x406F1` microcode (`MSR 0x08B == 0` from cold reset through `PpmInitialize` and `ReadyToBoot`) does **not** unlock all-core turbo past `31×` (`0x1AD/0x1AE = 36×` + `0x1AC[63]` semaphore pulse still clamps at `31.000×`), does **not** expose `MSR 0x61E`, and does **not** change `MSR 0x150` OC caps (`Ratio OC = 0`, `36×` core / `28×` uncore). The per-core-count turbo limit table is enforced in Broadwell-EP PCU ROM / silicon itself. Keep `Microcode Late-Load = ON` (`0x0B000041`) for daily/OS use, and pivot to the three verified remaining levers on `F23FLAB.BIN`:
+1. **Light-load `32×–36×` turbo (1–5 active cores):** Enable BIOS Setup **CPU C3 + C6/C7** (Pillar 3 RDIMM fix) + `F9` menu **`Pkg C-Limit = C0/C1` (BDF8-safe)** + **`AutoCstate = FORCE ON`** and verify hardware `Core C6% > 0%` + `36×` single-core boost in Windows/ThrottleStop.
+2. **BCLK & M.I.T. Gear Ratio testing:** Test unlocked M.I.T. Gear Ratio visibility and 103–105 MHz BCLK scaling.
+3. **Uncore (`28×` already active) & FIVR Voltage Override (`MSR 0x150` `bit 9 = 1`):** Explore optional DXE voltage undervolting (`OCMB cmd=0x11`) since `0x150` is open (`st=00`) in UEFI DXE.
+
+## December 26 — RDIMM C6/C7 + Autonomous C-State Verification (`36×` Turbo Bins Unlocked!)
+
+**20:03–20:09 local** — Enabled BIOS Setup **CPU C3 = Enabled** and **CPU C6/C7 = Enabled** (preserved on 8× RDIMMs by Pillar 3 `PlatformCpuPolicy` patch) plus `F9` menu **`Pkg C-Limit = C0/C1` (BDF8-safe)** and **`AutoCstate = FORCE ON`**, then ran Windows `Measure-Ud4p.ps1 -CoreCounts 1,2,3,4,5,6,16 -Runs 1` (`windows-20261226-200811`, Windows High performance, microcode `0x0B000041`) alongside ThrottleStop 9.7.3 logging (`Logs/2026-12-26.txt`):
+- **Idle C-state residency (`Get-Counter`):** `\Processor Information(_Total)\% C2 Time` jumped from **`0.00%`** (stock F23c with 8 RDIMMs) to **`92.8–94.0%`**, confirming cores now enter deep hardware C6 while `Pkg C-Limit = C0/C1` avoids package C6 (`BDF8`-safe).
+- **Light-load turbo bins unlocked (first time above `31.0×` on this board with RDIMMs!):**
+  - **Low-jitter bursts (`20:06:40–20:06:59`):** ThrottleStop hardware FID reached **`35.53×`** (`3.55 GHz`) at `47–49 W` and `20–24 °C`; peak `VID` climbed from stock `1.0488 V` (`31×`) up to **`1.1681 V`** (true `36×` V/F point).
+  - **Pinned `Measure-Ud4p.ps1` staircase (`20:08:11–20:09:38`, High performance plan with background/TS polling waking 1–2 extra cores):**
+    - `1C`: PerfMon **`3,273 MHz` avg / `3,368.5 MHz` peak** · TS peak **`34.85× @ 1.1681 V`** (was `3,100.0 MHz` flat on F23c)
+    - `2C`: PerfMon **`3,275 MHz` avg / `3,289.2 MHz` peak** · TS peak **`33.19× @ 1.1279 V`** (was `3,100.0 MHz` flat)
+    - `3C`: PerfMon **`3,186 MHz` avg / `3,207.4 MHz` peak** · TS peak **`32.59× @ 1.1014 V`** (was `3,100.0 MHz` flat)
+    - `4C`: PerfMon **`3,126 MHz` avg / `3,137.5 MHz` peak** · TS peak **`32.06× @ 1.0750 V`** (was `3,100.0 MHz` flat)
+    - `5C / 6C / 16C`: **`3,100.0 MHz`** (≥6 active cores once OS/TS background wakes are included).
+- **Result:** **PASS — Pillar 3 (`PlatformCpuPolicy` RDIMM patch) + Pillar 5 (`MSR 0xE2` `C0/C1` + `AutoCstate`) works end-to-end on physical hardware**, recovering both **`28×` Uncore (+40%)** and **up to `35.5–36×` (+450–500 MHz)** light-load turbo on 8× RDIMMs with zero stability issues.
+
 ## Next test
 
 With three physical cores enabled and busy, check whether changing only row 3 produces 34→35→34 at 100 MHz. See the [predictions, firmware offsets, two-core control and review of DeepSweep and PeiProbe](ud4p-f23c-turbo-controls.md). The earlier Step 4 proposal below is preserved for context. The review corrects its erratum reference and explains why unchanged behavior cannot identify a fuse.

@@ -15,7 +15,7 @@ $board = Get-CimInstance Win32_BaseBoard
 $bios = Get-CimInstance Win32_BIOS
 if (![Environment]::Is64BitProcess -or $cpu.Count -ne 1 -or $cpu[0].Name -notmatch 'E5-2697A v4' -or
     $cpu[0].NumberOfCores -ne $ExpectedCores -or $cpu[0].NumberOfLogicalProcessors -ne $logicalCount -or
-    $board.Product -ne 'X99-UD4P-CF' -or $bios.SMBIOSBIOSVersion -ne 'F23c') {throw 'Wrong host for UD4P measurement'}
+    $board.Product -ne 'X99-UD4P-CF' -or $bios.SMBIOSBIOSVersion -notin @('F23c','F23f')) {throw 'Wrong host for UD4P measurement'}
 $cpukey = Get-Item -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
 $nominal = [int]$cpukey.GetValue('~MHz')
 if ([Math]::Abs($nominal-2600) -gt 10) {throw 'Unexpected nominal clock'}
