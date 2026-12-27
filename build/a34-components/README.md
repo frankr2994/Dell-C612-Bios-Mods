@@ -27,4 +27,6 @@ The component tests reject altered inputs, unknown targets, overflow, changed FI
 
 The December 24 v3 capture recorded 12 threads and zero guarded samples. Keep its verified variable backups. Use the [read-only v4 collector](../c612-p1v4/README.md) for the missing MSR and platform evidence. A preboot capture alone does not establish firmware recovery or validate sleep and resume.
 
-The audited RAID pair and Intel Gigabit EFI candidate still need verified input files. The current AHCI path uses neither the RAID option ROM nor the EFI RAID driver. Preserve Dell network policy, secure boot ownership, ME and EC. Never import other motherboard policy modules from F23f.
+Run `python -B build/a34-components/bench.py <capture-folder>` to check the v4 log and backups and display the current and proposed ReBAR settings without writing to the capture. It checks for complete guarded CPU coverage and consistent MSR 13A samples. A rejected folder should be preserved for diagnosis.
+
+The audited RAID pair and Intel Gigabit EFI candidate still need verified input files. The current AHCI path uses neither the RAID option ROM nor the EFI RAID driver. Preserve Dell network policy, Secure Boot ownership, ME and EC. Do not import motherboard policy modules from F23f.

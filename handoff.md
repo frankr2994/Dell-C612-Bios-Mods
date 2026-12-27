@@ -1,5 +1,15 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2026-12-27 · Setup 3.5 and component experiments
+
+The [Setup GUI](build/p3v5/README.md) and [offline component builds](build/a34-components/README.md) live on `feature/t5810-setup`. The GUI passed 59 QEMU checks across four profiles. F8 exports a PCI report and F12 exports a screenshot to a single removable FAT32 volume. The newly packed 8 MiB factory region uses the write-locked p4v5 pair with the new GUI and original early CPU store. It has no active F2 interception. The last active WithTBU experiment remains p5v5.
+
+The separate CPU-only trials replace either 306F2 or 406F1. Do not combine them. Together they exceed the available space by 1,024 bytes. Five component tests passed, including independent A76 parsing of each standalone CPU trial. No owner merge, flashing, publication or physical apply. The 58-row component inventory remains at `7a3363c705f1e483c3c12e1fff7521dffe01185d:docs/firmware/x99-c612-update-list.csv`, alongside the update review and version evidence.
+
+**Next physical checkpoint** — The December 24 v3 capture ended INCOMPLETE with 12 enumerated CPUs and 0 guarded samples. Its Setup, IntelSetup and BifurcationData backups were individually verified. Use [probe v4](build/c612-p1v4/README.md) on stock A34 for the missing readings. Run `python -B build/a34-components/bench.py <capture-folder>` to validate and preview settings locally. Do not commit capture files. The v4 probe supersedes the older v3 launch instruction below.
+
+The complete seven-tab styling, effective slot splits, GPU resource allocation and resume, physical write paths, recovery trials, fan policy and hardware tuning still need work. Keep the stock fallback and the locked-v3 versus unlocked-v3 distinction.
+
 ## 2026-12-24 · T5810Probe v3 single-launch collector, offline
 
 [Instructions](build/c612-p1v3/README.md) · [Source and local EFI manifest](build/c612-p1v3/SHA256SUMS.txt) · [Private capture decoder](build/c612-p1v3/decode.py). For stock T5810 A34, use **v3** in place of the older p1v2, shared C612Probe and V4TurboProbe launch sequence. The frozen p1v2 application could unregister a prior firmware #GP handler. The replacement uses a per-CPU private IDT and verifies restoration. Other boards and prior packages are unchanged.
