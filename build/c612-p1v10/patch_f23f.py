@@ -73,10 +73,24 @@ UD4P_DXE_DEPEX = (
 )
 STOCK_PCD_DEPEX = bytes.fromhex("02254df301e24dad233ff336353ff323f108")
 
-# Audited NVAR StdDefaults -> IntelSetup offset for IOU2 (PCIE_3 bifurcation)
+# Audited NVAR StdDefaults -> Setup / IntelSetup offsets + external StdDefaults mirror
+NVAR_STDDEFAULTS_OFF = 0x200060
+NVAR_STDDEFAULTS_SIZE = 0x1EAB
+NVAR_SETUP_DATA_OFF = 0x200088
+SETUP_STORAGE_BOOT_OFF = NVAR_SETUP_DATA_OFF + 0x047F  # 0x200507: 0x02 (Legacy Only) -> 0x01 (UEFI Only)
 NVAR_INTELSETUP_OFF = 0x2006A8
 NVAR_INTELSETUP_DATA_OFF = 0x2006BE  # after 11B NVAR header + "IntelSetup\0"
-INTELSETUP_IOU2_PCIE3_OFF = NVAR_INTELSETUP_DATA_OFF + 0x0539  # 0x200BF7
+INTELSETUP_IOU2_PCIE3_OFF = NVAR_INTELSETUP_DATA_OFF + 0x0539  # 0x200BF7: 0xFF (Auto) -> 0x00 (x4x4)
+EXT_DEFAULTS_OFF = 0x742FF0
+EXT_DEFAULTS_END = 0x7433E8
+EXT_DEFAULTS_GUID = UUID("9221315B-30BB-46B5-813E-1B1BF4712BD3")
+SETUP_STORAGE_IFR_SITES = ((0x1B840, 0x01DE), (0x1CCFF, 0x0254))
+
+# Audited PeiCore FFS (FV_BB) for PcdPeiCoreMaxPeimPerFv: 0x40 (64) -> 0x50 (80)
+PEICORE_FFS_OFF = 0xC016A8
+PEICORE_GUID = UUID("52C05B14-0B98-496C-BC3B-04B50211D680")
+PEICORE_PE_OFF = 0xC016C4
+PEICORE_PE_VA = BASE_4G + PEICORE_PE_OFF  # 0xFFC016C4
 
 # Audited F23f offsets
 FIT_OFF = 0xBF0000
@@ -192,11 +206,12 @@ def lzma_decompress(blob: bytes, tag: str) -> bytes:
     return data
 
 
-def lzma_compress(blob: bytes, tag: str) -> bytes:
+def lzma_compress(blob: bytes, tag: str, dictionary_bits=None) -> bytes:
     tmp_in = OUT_DIR / f"_tmp_{tag}.raw"
     tmp_out = OUT_DIR / f"_tmp_{tag}.lzma"
     tmp_in.write_bytes(blob)
-    r = subprocess.run([str(LZMA), "-e", "-o", str(tmp_out), str(tmp_in)], capture_output=True, text=True)
+    opts = [] if dictionary_bits is None else ["d", str(dictionary_bits)]
+    r = subprocess.run([str(LZMA), "-e", *opts, "-o", str(tmp_out), str(tmp_in)], capture_output=True, text=True)
     assert r.returncode == 0, f"LZMA compress failed for {tag}: {r.stderr}"
     comp = tmp_out.read_bytes()
     tmp_in.unlink(missing_ok=True)
@@ -204,6 +219,33 @@ def lzma_compress(blob: bytes, tag: str) -> bytes:
     # Round-trip assert
     assert lzma_decompress(comp, tag + "_rt") == blob, f"LZMA round-trip mismatch for {tag}"
     return comp
+
+
+def sync_external_defaults(full: bytearray, base: bytes):
+    """Sync Setup[0x047F]=0x01 (UEFI Only) and IntelSetup[0x0539]=0x00 (x4x4) into external StdDefaults FFS."""
+    slot = base[EXT_DEFAULTS_OFF:EXT_DEFAULTS_END]
+    assert slot[:16] == EXT_DEFAULTS_GUID.bytes_le and slot[17:20] == b"\xaa\x02\x00"
+    orig_sz = int.from_bytes(slot[20:23], "little")
+    assert ((orig_sz + 7) & ~7) == (EXT_DEFAULTS_END - EXT_DEFAULTS_OFF)
+    assert slot[24 + 4:24 + 20] == LZMA_SEC_GUID.bytes_le
+    raw = bytearray(lzma_decompress(slot[48:orig_sz], "ext_defaults_orig"))
+    assert len(raw) == 0x1ECF and raw[:4] == bytes.fromhex("cf1e0019")
+    assert raw[4:4 + NVAR_STDDEFAULTS_SIZE] == base[NVAR_STDDEFAULTS_OFF:NVAR_STDDEFAULTS_OFF + NVAR_STDDEFAULTS_SIZE]
+    assert raw[0x4AB] == 0x02 and raw[0xB9B] == 0xFF
+    raw[0x4AB] = 0x01  # Setup[0x047F] = UEFI Only
+    raw[0xB9B] = 0x00  # IntelSetup[0x0539] = x4x4
+    assert raw[4:4 + NVAR_STDDEFAULTS_SIZE] == full[NVAR_STDDEFAULTS_OFF:NVAR_STDDEFAULTS_OFF + NVAR_STDDEFAULTS_SIZE]
+    comp = lzma_compress(bytes(raw), "ext_defaults_new", dictionary_bits=12)
+    sec = make_section(0x02, LZMA_SEC_GUID.bytes_le + struct.pack("<HH", 24, 1) + comp)
+    new_sz = 24 + len(sec)
+    assert ((new_sz + 7) & ~7) == (EXT_DEFAULTS_END - EXT_DEFAULTS_OFF), f"External defaults overflow: {new_sz}"
+    hdr = make_ffs_header(EXT_DEFAULTS_GUID, 0x02, 0x00, new_sz)
+    full[EXT_DEFAULTS_OFF:EXT_DEFAULTS_END] = (hdr + sec).ljust(EXT_DEFAULTS_END - EXT_DEFAULTS_OFF, b"\xff")
+    # Round-trip verify external mirror matches primary StdDefaults byte-for-byte
+    new_slot = bytes(full[EXT_DEFAULTS_OFF:EXT_DEFAULTS_END])
+    chk_sz = int.from_bytes(new_slot[20:23], "little")
+    chk_raw = lzma_decompress(new_slot[48:chk_sz], "ext_defaults_chk")
+    assert chk_raw == bytes(raw) and chk_raw[4:4 + NVAR_STDDEFAULTS_SIZE] == bytes(full[NVAR_STDDEFAULTS_OFF:NVAR_STDDEFAULTS_OFF + NVAR_STDDEFAULTS_SIZE])
 
 
 def unpack_dxe_lzma_ffs(img: bytes, ffs_off: int, exp_guid: UUID, tag: str):
@@ -324,14 +366,24 @@ def patch_platform_cpu_policy(pe_bytes: bytes) -> bytes:
 
 
 def patch_setup_ifr(pe_bytes: bytes) -> bytes:
-    """Unhide M.I.T. Host/PCIe Clock (0x0E), Gear Ratio (0x0F), Spread Spectrum (0x10) in F23f Setup."""
+    """Unhide M.I.T. Host/PCIe Clock (0x0E), Gear Ratio (0x0F), Spread Spectrum (0x10) + default Storage Boot to UEFI Only."""
     out = bytearray(pe_bytes)
     orig_cnt = walk_ifr_verify(pe_bytes, 0x146F4, 0xC21D, "Setup-orig")
 
-    # Patch EQ_ID_VAL(qid=0x0354 == 0x0000) -> EQ_ID_VAL(qid=0x0354 == 0xFFFF)
+    # 1. Patch EQ_ID_VAL(qid=0x0354 == 0x0000) -> EQ_ID_VAL(qid=0x0354 == 0xFFFF)
     for off in (0x014EC3, 0x014F13, 0x014F63):
         assert out[off:off + 6] == bytes.fromhex("120654030000"), f"Unexpected Setup IFR at {hex(off)}"
         out[off:off + 6] = bytes.fromhex("12065403ffff")
+
+    # 2. Switch both Storage Boot Option Control questions (Setup[0x047F]) standard default Legacy Only (0x02) -> UEFI Only (0x01)
+    for pos, qid in SETUP_STORAGE_IFR_SITES:
+        orig_seq = (
+            struct.pack("<BB5H", 0x05, 0x91, 0x0933, 0x0934, qid, 1, 0x047F)
+            + bytes.fromhex("1010000200 5b0600000002")
+            + bytes.fromhex("09073709000000 09073809000001 09073909000002 2902")
+        )
+        assert out[pos:pos + len(orig_seq)] == orig_seq, f"Unexpected Storage Boot IFR at {hex(pos)}"
+        out[pos + 0x11 + 5] = 0x01  # UEFI Only
 
     new_cnt = walk_ifr_verify(bytes(out), 0x146F4, 0xC21D, "Setup-patched")
     assert new_cnt == orig_cnt
@@ -400,7 +452,67 @@ def build_f23f_peim_ffs() -> bytes:
     return ffs
 
 
+def patch_peicore_max_peims(out: bytearray, base: bytes):
+    """Bump PeiCore PcdPeiCoreMaxPeimPerFv from 0x40 (64) -> 0x50 (80) in-place across all 15 audited sites.
+
+    Stock F23f FV_BB has 69 PEIMs (#1..#64 WdtPei..SoftStrapsPeim, #65..#68 recovery-only, #69 CapsuleX64 FALSE).
+    V4PeiProbe at 0xD43EB0 is PEIM #70; bumping 0x40->0x50 (+1 KiB CAR out of 256+ KiB) lets PeiCore discover
+    and dispatch V4PeiProbe at APRIORI #12 without shifting any FFS files or waking any non-recovery stock PEIMs.
+    """
+    assert base[PEICORE_FFS_OFF:PEICORE_FFS_OFF + 16] == PEICORE_GUID.bytes_le
+    assert base[PEICORE_FFS_OFF + 17:PEICORE_FFS_OFF + 20] == bytes([0xAA, 0x04, 0x00])
+    assert base[PEICORE_PE_OFF:PEICORE_PE_OFF + 2] == b"MZ"
+    fsz = int.from_bytes(base[PEICORE_FFS_OFF + 20:PEICORE_FFS_OFF + 23], "little")
+    pe_sec_sz = int.from_bytes(base[PEICORE_PE_OFF - 4:PEICORE_PE_OFF - 1], "little")
+    assert base[PEICORE_PE_OFF - 1] == 0x10 and (PEICORE_PE_OFF - 4 + pe_sec_sz) <= (PEICORE_FFS_OFF + fsz)
+
+    # Collect PE relocation target offsets so we prove zero patched bytes overlap any relocation fixup
+    pe = pefile.PE(data=base[PEICORE_PE_OFF:PEICORE_PE_OFF + pe_sec_sz - 4], fast_load=False)
+    reloc_vas = set()
+    if hasattr(pe, "DIRECTORY_ENTRY_BASERELOC"):
+        for blk in pe.DIRECTORY_ENTRY_BASERELOC:
+            for ent in blk.entries:
+                if ent.type != 0:
+                    for b in range(4):
+                        reloc_vas.add(PEICORE_PE_VA + ent.rva + b)
+    pe.close()
+
+    # Exact 15 audited in-place sites: (VA, orig_hex, new_hex, expected_mnemonic, expected_op_substring)
+    sites = [
+        (0xFFC022AF, "be00020000",     "be80020000",     "mov",  "0x280"),
+        (0xFFC022DD, "c7042400080000", "c70424000a0000", "mov",  "0xa00"),
+        (0xFFC022F4, "be00010000",     "be40010000",     "mov",  "0x140"),
+        (0xFFC02302, "83c240",         "83c250",         "add",  "0x50"),
+        (0xFFC0233C, "c7042400040000", "c7042400050000", "mov",  "0x500"),
+        (0xFFC0234F, "c7042404010000", "c7042444010000", "mov",  "0x144"),
+        (0xFFC04424, "6800010000",     "6840010000",     "push", "0x140"),
+        (0xFFC04456, "83fb40",         "83fb50",         "cmp",  "0x50"),
+        (0xFFC04468, "83fb40",         "83fb50",         "cmp",  "0x50"),
+        (0xFFC045F3, "6800010000",     "6840010000",     "push", "0x140"),
+        (0xFFC0461B, "6800010000",     "6840010000",     "push", "0x140"),
+        (0xFFC046F7, "83ff40",         "83ff50",         "cmp",  "0x50"),
+        (0xFFC04770, "83f840",         "83f850",         "cmp",  "0x50"),
+        (0xFFC04C56, "837d6c40",       "837d6c50",       "cmp",  "0x50"),
+        (0xFFC04C66, "6800010000",     "6840010000",     "push", "0x140"),
+    ]
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
+    for va, orig_h, new_h, exp_mn, exp_op in sites:
+        orig_b = bytes.fromhex(orig_h)
+        new_b = bytes.fromhex(new_h)
+        assert len(orig_b) == len(new_b)
+        img_off = va - BASE_4G
+        for b in range(len(orig_b)):
+            assert (va + b) not in reloc_vas, f"PeiCore patch overlaps relocation at {hex(va + b)}"
+        assert out[img_off:img_off + len(orig_b)] == orig_b, f"PeiCore mismatch at {hex(va)}"
+        out[img_off:img_off + len(new_b)] = new_b
+        ins = next(md.disasm(bytes(out[img_off:img_off + len(new_b)]), va))
+        assert ins.size == len(new_b) and ins.mnemonic == exp_mn and exp_op in ins.op_str, (
+            f"Capstone verify failed at {hex(va)}: {ins.mnemonic} {ins.op_str}"
+        )
+
+
 def splice_peiprobe_fvbb(out: bytearray, base: bytes, peim_ffs: bytes):
+    patch_peicore_max_peims(out, base)
     assert base[OLD_APRIORI_OFF:OLD_APRIORI_OFF + 16] == APRIORI_GUID.bytes_le
     assert int.from_bytes(base[OLD_APRIORI_OFF + 20:OLD_APRIORI_OFF + 23], "little") == OLD_APRIORI_SIZE
     assert base[OLD_PAD82_OFF:OLD_PAD82_OFF + 16] == PAD_GUID.bytes_le
@@ -634,19 +746,25 @@ def main():
         placed[label] = (cursor, len(blob))
         cursor += len(blob)
 
-    # Pillar 6: Set StdDefaults -> IntelSetup[0x0539] (IOU2 / PCIE_3) = 0x00 (x4x4)
-    # so Load Optimized Defaults / CMOS clear keeps both U.2 drives working out of the box!
+    # Pillar 6: Bake Dual U.2 cold-start defaults into BOTH StdDefaults records (primary + external mirror):
+    #   - Setup[0x047F] (Storage Boot Option Control @ 0x200507): 0x02 (Legacy Only) -> 0x01 (UEFI Only)
+    #   - IntelSetup[0x0539] (IOU2 / PCIE_3 @ 0x200BF7):          0xFF (Auto)        -> 0x00 (x4x4)
     assert base[NVAR_INTELSETUP_OFF:NVAR_INTELSETUP_OFF + 4] == b"NVAR"
     assert base[NVAR_INTELSETUP_OFF + 9] == 0x83  # VALID|ASCII_NAME|RUNTIME (no ext header/checksum)
     assert base[NVAR_INTELSETUP_OFF + 11:NVAR_INTELSETUP_DATA_OFF] == b"IntelSetup\x00"
+    assert base[SETUP_STORAGE_BOOT_OFF] == 0x02, f"Unexpected StdDefaults Storage byte: {hex(base[SETUP_STORAGE_BOOT_OFF])}"
     assert base[INTELSETUP_IOU2_PCIE3_OFF] == 0xFF, f"Unexpected StdDefaults IOU2 byte: {hex(base[INTELSETUP_IOU2_PCIE3_OFF])}"
+    full[SETUP_STORAGE_BOOT_OFF] = 0x01
     full[INTELSETUP_IOU2_PCIE3_OFF] = 0x00
+    sync_external_defaults(full, base)
 
     full_bytes = bytes(full)
 
-    # Verify critical untouched regions: Descriptor/GbE/ME/NVRAM except the single audited IOU2 StdDefaults byte
-    assert full_bytes[:INTELSETUP_IOU2_PCIE3_OFF] == base[:INTELSETUP_IOU2_PCIE3_OFF], "Region before 0x200BF7 unexpectedly modified!"
-    assert full_bytes[INTELSETUP_IOU2_PCIE3_OFF + 1:DXE_FV_OFF] == base[INTELSETUP_IOU2_PCIE3_OFF + 1:DXE_FV_OFF], "Region 0x200BF8..0x280000 unexpectedly modified!"
+    # Verify critical untouched regions: Descriptor/GbE/ME/NVRAM except the two audited StdDefaults bytes
+    exp_prefix = bytearray(base[:DXE_FV_OFF])
+    exp_prefix[SETUP_STORAGE_BOOT_OFF] = 0x01
+    exp_prefix[INTELSETUP_IOU2_PCIE3_OFF] = 0x00
+    assert full_bytes[:DXE_FV_OFF] == bytes(exp_prefix), "Pre-DXE region modified outside 0x200507 & 0x200BF7!"
     assert full_bytes[STARTUP_AP_OFF:] == base[STARTUP_AP_OFF:], "Startup AP / VTF unexpectedly modified!"
     assert full_bytes[OFF_MPDT:OFF_MPDT + 16] == base[OFF_MPDT:OFF_MPDT + 16], "MPDT unexpectedly modified!"
 
@@ -671,8 +789,11 @@ def main():
     for label, (off, sz) in placed.items():
         lines.append(f"  - {label:42s} @ 0x{off:06X} ({sz} bytes)")
     lines.append(f"DXE free space remaining: {(DXE_FV_END - ((cursor + 7) & ~7)) / 1024:.1f} KiB")
-    lines.append(f"StdDefaults IntelSetup[0x0539] (PCIE_3/IOU2 @ 0x{INTELSETUP_IOU2_PCIE3_OFF:06X}): 0xFF -> 0x00 (x4x4 default)")
-    lines.append(f"Untouched Descriptor/ME/NVRAM (except 0x200BF7) & Startup AP/VTF (0xFFD000..0xFFFFFF): VERIFIED")
+    lines.append(f"PeiCore    : PcdPeiCoreMaxPeimPerFv bumped 0x40 (64) -> 0x50 (80) across 15 audited in-place sites (enables V4PeiProbe PEIM #70)")
+    lines.append(f"StdDefaults Setup[0x047F] (Storage Boot @ 0x{SETUP_STORAGE_BOOT_OFF:06X}) & Q01DE/Q0254: 0x02 -> 0x01 (UEFI Only)")
+    lines.append(f"StdDefaults IntelSetup[0x0539] (PCIE_3/IOU2 @ 0x{INTELSETUP_IOU2_PCIE3_OFF:06X}) & Q0219: 0xFF -> 0x00 (x4x4)")
+    lines.append(f"External StdDefaults @ 0x{EXT_DEFAULTS_OFF:06X} synced byte-for-byte with primary StdDefaults")
+    lines.append(f"Untouched Descriptor/ME/NVRAM (except 0x200507 & 0x200BF7) & Startup AP/VTF (0xFFD000..0xFFFFFF): VERIFIED")
     lines.append(f"UEFIExtract NE A76: 0 new warnings on both Control and FullLab images; 0x406F1 isolated strictly in 5A4F6F10")
     summary = "\n".join(lines) + "\n"
     (OUT_DIR / "verification-summary.txt").write_text(summary, encoding="utf-8")

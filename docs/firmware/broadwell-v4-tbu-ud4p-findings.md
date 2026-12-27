@@ -99,7 +99,19 @@ With `PlatformCpuPolicy` patched to preserve explicit `Enabled` for `C3` (`Setup
   - `4C`: `3,126 MHz` avg / `3,137.5 MHz` peak (TS peak **`32.06× @ 1.0750 V`**)
   - `5C / 6C / 16C`: `3,100.0 MHz` (`31.00× @ 1.0486 V`, ≥6 active cores once OS/TS background wakes are included).
 
-## 6. Conclusions
+## 6. Pre-DRAM / Pre-`RST_CPL1` PEI Capture (`UD4PLAB-002`) & BCLK / Gear Ratio Findings
 
-- **Broadwell-EP v4 microcode-removal TBU is definitively ruled out on E5-2697A v4 (`0x406F1`):** Pure Rev `0` (`MSR 0x08B == 0`) through `PpmInitialize` and `ReadyToBoot` enforces the exact same `31.000×` all-core turbo ceiling, clears `0x1AC[63]`, faults `#GP` on `0x61E`, and exposes the same `MSR 0x150` OC caps (`Ratio OC = 0`).
-- **Real verified gains on this hardware:** Restoring `28×` uncore (+40% over F23c's `20×`) and unlocking deep core C6 safely on 8× RDIMMs (+450–500 MHz light-load turbo up to `35.53× @ 1.1681 V`, `93.5%` C2/C6 residency) are both verified live on physical hardware. Remaining levers are BCLK / M.I.T. Gear Ratio testing and optional DXE `MSR 0x150` voltage override (`bit 9 = 1`).
+1. **`PeiCore` 64-PEIM limit fix & live Pre-DRAM capture (`UD4PLAB-002.TXT`):**
+   - Stock F23f `PeiCore` (`0xC016A8`) capped `PcdPeiCoreMaxPeimPerFv` at `0x40` (64), dropping `V4PeiProbe` (PEIM #70). Bumping all 15 audited `PeiCore` sites in-place from `0x40` → `0x50` (80) delivered `PEI_HOB found=1 valid=1` (`size=2216`, `cksum=00009F38`) on the first boot.
+   - **Stage 0 (`PEI_STAGE0_PRE_CPL1`, `BIOS_RESET_CPL = 0x00000000`, `MEI HFS = 0x00000195`, `HGS = 0x00000000`, `MSR 0x08B = 0` pure Rev 0):**
+     - **`MSR 0x61E` raised `#GP(0)` (`valid=0`) even before `RST_CPL1` and at microcode Rev `0`** (and remained `#GP` in Stage 1 `BIOS_RESET_CPL = 0x00000606`), definitively proving `MSR 0x61E` (`CR_PCIE_PLL_RATIO`) is hardware-fused off in E5-2697A v4 silicon.
+     - **`MSR 0x194 = 0x00000000`** from cold reset; `CAPID 0..6 = 00188904 08000083 56100000 0000000C 24038EA1 C62FBECB 602FBECB`; `B2P_05` = `0x00000000` (Stage 0) → `0x00400000` (Stage 1); `PEI_OCMB` matched DXE (`0x224` Core / `0x21C` Ring, `cmd=02` `0x21222424`, `cmd=18/1A/1C` `st=0x1F`).
+2. **M.I.T. BCLK & Gear Ratio results:**
+   - **1:1 BCLK (`102.50 MHz`):** Verified live in Windows (`CentralProcessor\0\~MHz = 2,665 MHz`, exact `102.50 MHz`; `3,177.5 MHz` all-core, `3,690.0 MHz` 1–2C, `2,870.0 MHz` uncore, `96.7–98.7%` C2, zero WHEA / `stornvme` / `PCI` warnings across all 3 NVMe drives).
+   - **M.I.T. `Manual` UI & `1.25x` stock-PEI loop:** `AMITSE` `0x2790[15]` swallows unshifted lowercase `'m'`; **`Shift + M`** sets `CPU Base Clock = Manual` (`1`) and un-greys `Gear Ratio` (`1.25x` → `125.00MHz`). Saving `1.25x` with stock PEI causes a no-POST reset loop because `IccPlatform` (`0x219D–0x22BA`) stages `125 MHz / 5:4` and cold-resets while stock `GenericComponentPei` (`0xFFC29462`, `+0x6393 == 0`) skips `H_GS = 0x60000001`, leaving `Current (5:5) != Requested (5:4)`.
+
+## 7. Conclusions
+
+- **Broadwell-EP v4 microcode-removal TBU is definitively ruled out on E5-2697A v4 (`0x406F1`):** Pure Rev `0` (`MSR 0x08B == 0`) from cold reset through `PEI` (`BIOS_RESET_CPL = 0`), `PpmInitialize`, and `ReadyToBoot` enforces the exact same `31.000×` all-core turbo ceiling, clears `0x1AC[63]`, faults `#GP` on `0x61E`, keeps `MSR 0x194 = 0`, and exposes the same `MSR 0x150` OC caps (`Ratio OC = 0`).
+- **Real verified gains on this hardware:** Restoring `28×` uncore (+40% over F23c's `20×`), unlocking deep core C6 safely on 8× RDIMMs (+450–500 MHz light-load turbo up to `35.53× @ 1.1681 V`, `93.5%` C2/C6 residency), and 1:1 BCLK scaling (`102.50 MHz` verified clean → `3,177.5 MHz` all-core / `3,690 MHz` 1–2C / `2,870 MHz` uncore) are all verified live on physical hardware.
+- **Next & final frequency test:** Strictly one-shot, CMOS-armed, no-`0x61E` pre-DRAM `H_GS = 0x60000001` ramp (with `Setup[0x42]` left `Auto` and DXE `0x24B00` guarded) to empirically determine whether PCH-only `5:4` (`125 MHz`) can train DMI/PLL without `MSR 0x61E`.
