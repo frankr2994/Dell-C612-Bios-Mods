@@ -4,7 +4,7 @@ See the [proposed menu](native-setup.md) for the user-facing design. The [field 
 
 ## Setup integration
 
-The owner saw **Peripherals → PCIe Slot Bifurcation & Status** on the physical board. That establishes menu discovery. Saving, discarding, loading defaults and navigating both Gigabyte interfaces still need separate hardware tests.
+The owner saw **Peripherals → PCIe Slot Bifurcation & Status** on the physical board, and `UD4PLAB-000`/`001` confirmed live hardware slot detection (`PCIE_1/4` `00:03.0` RTX 2080 Ti `x16`, `PCIE_2` `00:02.0` LITEON NVMe `x4 Gen3`, `PCIE_3` `00:01.0`/`00:01.1` dual Intel P4510 `x4 Gen3`). Saving, discarding, loading defaults and navigating both Gigabyte interfaces still need separate hardware tests.
 
 | Source | Existing behavior | Proposed change |
 |---|---|---|
@@ -99,7 +99,7 @@ The optional [Windows probe](../../probes/Read-Ud4pSetup.py) can print the three
 
 Haswell-EP's reference selector is `1AFh[63]`. The Broadwell experiment uses `1ACh[63]`. Keep package-level decisions separate from per-thread revision verification. A CPU with a matching signature still has to pass the policy checks. Reject a partial apply and record the result. Verify actual loaded ratios independently of requested ratio table values.
 
-For F9 parity, [LabUi.c](../../build/c612-p1v10/Ud4pLabPkg/LabUi.c) offers uncore Off/28/30/32/36, autonomous C-state Keep/Off/On, package limit Keep/C0-C1/C2/C6, banner 0/2/5 seconds, and toggles for microcode, selector test and USB export. Validate the full set again at load and save. Keep revision-zero diagnostic actions separate from ordinary OS boot.
+For F9 parity, [LabUi.c](../../build/c612-p1v10/Ud4pLabPkg/LabUi.c) offers uncore Off/28/30/32/36, autonomous C-state Keep/Off/On, package limit Keep/C0-C1/C2/C6, banner 0/2/5 seconds, and toggles for microcode, selector test and USB export. Validate the full set again at load and save. Keep revision-zero diagnostic actions separate from ordinary OS boot. Physical `UD4PLAB-000`/`001` captures on E5-2697A v4 confirmed: (1) `UD4PModDxe` runs early in DXE before `PpmInitialize` and cleanly late-loads `0x0B000041` across all 32/32 LPs, (2) pure rev-0 (`MSR 0x08B = 0`) post-`PpmInitialize` still clamps all-core turbo at `31.000×` and faults `#GP` on `0x61E` while `MSR 0x150` OC Mailbox remains open (`st=00`, `0x224` Core / `0x21C` Ring, `bit 9` Voltage Override = `1`, `Ratio OC = 0`), (3) the `PlatformCpuPolicy` RDIMM patch + `MSR 0xE2` `Pkg C-Limit = C0/C1` + `AutoCstate = ON` works on physical hardware (`92.8–94.0%` C2/C6 residency, bursts up to `35.53× @ 1.1681 V`, `28×` Uncore), and (4) `V4PeiProbe` reported `PEI_HOB found=0` on physical F23f (open PEI follow-up).
 
 ## Regression checks for a menu implementation
 

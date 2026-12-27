@@ -55,8 +55,17 @@ Keep the [stock backup and recovery plan](../f23c/board-baseline.md#4-recovery--
 - [ ] With both U.2 drives attached, verify cold POST, access to Setup and a warm reboot into the existing Windows Boot Manager. Check all three NVMe disks and run the [read-only comparison](../../build/c612-p1v10/README.md#check-a-live-boot).
 - [ ] If the splash hang recurs, power off before disconnecting the two U.2 drives. Enter Setup with the boot disk still attached, confirm the working combination at the top of this page, save, and power off before reconnecting the pair. Record which values actually changed.
 
-## v4 experiment context
+## Physical DXE telemetry & v4 hardware verification (`UD4PLAB-000` / `001`)
 
-The same boot reported `X99-UD4P-CF`, BIOS `F23f` and an E5-2697A v4 with 16 cores and 32 logical processors. Windows reported microcode `0x0B000041` on all 32. Processor 0 also reported that revision as its previous value. These readings establish the OS-visible revision. A physical PEI and DXE trace is still needed to establish the earlier loading sequence.
+Follow-up captures exported directly from `UD4PModDxe` (`F9` → `[E]`, kept local per `.gitignore`) verified the physical GA-X99-UD4P F23f FullLab boot path end to end:
 
-Uncore Ratio was Auto (`Setup + 0x8D`, 16-bit `0000`). C3 and C6/C7 were Auto (`Setup + 0xAB` and `+ 0xAC`, both `00`). Monitor/Mwait, CPU C6 report and autonomous C-state were disabled (`IntelSetup` offsets `0x7D`, `0x6E` and `0x177F`, all `00`). Keep turbo and idle-state experiments separate from confirming the storage fix.
+- **PCIe Slot Bifurcation & Status scanner confirmed on physical hardware (`UD4PLAB-000`/`001`):**
+  - `IntelSetup OK | PCIE_1/4=Auto PCIE_2=Auto PCIE_3=x4x4`
+  - `PCIE_1/4_3A (00:03.0)`: `x16 Gen1 | NVIDIA GPU (10DE:1E04)` (`3B–3D` merged)
+  - `PCIE_2_2A (00:02.0)`: `x4 Gen3 | NVMe Mass Storage Controller (14A4:23A0)` (`2B–2D` merged)
+  - `PCIE_3_1A (00:01.0)` & `1B (00:01.1)`: `x4 Gen3 | Intel NVMe (8086:0A54)` ×2
+  - `PCH_OTHER`: no active PCH PCIe/M.2 endpoints.
+- **DXE Rev-0 → `0x0B000041` late-load confirmed (`UD4PLAB-000`):** `UD4PModDxeEntry` executed in early DXE prior to `PpmInitialize` (`0x198 = 12×`, `0x610 = 145W/174W`, `0x1AD/0x1AE = 36×`, `0x1AC = 0x80000000_00000000`), verified `Ud4pUcode406F1`, and late-loaded `0x0B000041` across all 32/32 logical processors (`MSR 0x0CE` `00080C3B_F2811A00` → `A0080C3B_F2811A00`). Windows reported `0x0B000041` as both current and previous revision.
+- **Open PEI item (`PEI_HOB found=0`):** `V4PeiProbe` did not deliver its HOB to DXE on the physical board (`PEI_HOB found=0 valid=0` in both captures) despite passing QEMU PFLASH XIP emulation. Pre-DRAM / pre-`RST_CPL1` PEI capture remains an open board-firmware follow-up (check CAR HOB capacity vs. the 2.2 KiB `V4_PEI_PROBE_HOB` and AMI `PeiCore` discovery of the relocated `APRIORI` at `0xD43DD0`).
+- **Pure Rev-0 & `MSR 0x150` OC Mailbox (`UD4PLAB-001`):** Holding `ucode_mode=0` (`MSR 0x08B = 0`) through `PpmInitialize` and `ReadyToBoot` still clamped all-core turbo at `31.000×` (`0x1AC[63]` cleared within 50 ms), still raised `#GP` on `MSR 0x61E`, and returned identical open `MSR 0x150` readbacks (`st=00`: IA Core `0x224` = `36×` + `bit 9` Voltage Override, Ring `0x21C` = `28×` + `bit 9` Voltage Override, `Ratio OC = 0`).
+- **RDIMM C6/C7 + `MSR 0xE2` Autonomous C-State verified live on 8× RDIMMs:** Setting BIOS Setup `CPU C3 = Enabled` and `CPU C6/C7 = Enabled` (preserved by the `PlatformCpuPolicy` RDIMM patch) alongside `F9` `Pkg C-Limit = C0/C1` (BDF8-safe) and `AutoCstate = FORCE ON` raised Windows `\Processor Information(_Total)\% C2 Time` from `0.00%` → `92.8–94.0%`, unlocked light-load turbo up to **`35.53×` @ `1.1681 V`** (`1C` pinned `3,273` avg / `3,368.5 MHz` peak; `2C` `3,275` / `3,289 MHz`; `3C` `3,186` / `3,207 MHz`; `4C` `3,126` / `3,137 MHz`), and kept Uncore at **`28×`** (`0x1C1C`, up from `20×` on F23c). Keep turbo and idle-state experiments separate from confirming the U2r2 storage defaults.
