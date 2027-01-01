@@ -19,9 +19,8 @@
 #include <IndustryStandard/Pci.h>
 #include "GuiInternal.h"
 
-extern UINT64 EFIAPI SafeReadMsr64Asm (IN UINT32 Index);
-extern UINT8  gSafeRdmsrRip[];
-extern UINT8  gSafeRdmsrResumeRip[];
+extern BOOLEAN EFIAPI T5810GuiReadMsrAsm (IN UINT32 Index, OUT UINT64 *Value);
+extern VOID    EFIAPI T5810GuiGpHandler (VOID);
 
 // Verified A34 EC / Telemetry protocol GUIDs (from build/p2v1/ec-telemetry-notes.md).
 STATIC EFI_GUID  gDellEcIoProtocolGuid =
@@ -39,30 +38,47 @@ STATIC EFI_GUID  gDellAdvSysMgmtConfigGuid =
 typedef EFI_STATUS (EFIAPI *PWS_EC_GET_U8_FN)(IN UINT8 Cat, IN UINT8 SensorIdx, OUT UINT8 *OutVal);
 typedef EFI_STATUS (EFIAPI *PWS_EC_GET_U16_FN)(IN UINT8 Cat, IN UINT8 SensorIdx, OUT UINT16 *OutVal);
 
-// #GP fault recovery state (mirrors build/p1v2/ProbePkg/ProbeMain.c).
-STATIC EFI_CPU_ARCH_PROTOCOL  *gCpuArch           = NULL;
-STATIC BOOLEAN                gGpHandlerInstalled = FALSE;
-STATIC volatile BOOLEAN       gMsrProbeActive     = FALSE;
-STATIC volatile BOOLEAN       gMsrFaulted         = FALSE;
+// Private temporary-IDT #GP guard (never conflicts with A34 CpuArchDxe and never calls CpuDeadLoop).
+#pragma pack(1)
+typedef struct {
+  UINT16  OffsetLow;
+  UINT16  Selector;
+  UINT8   Ist;
+  UINT8   Attributes;
+  UINT16  OffsetMiddle;
+  UINT32  OffsetHigh;
+  UINT32  Reserved;
+} T5810_GUI_IDT_GATE;
+#pragma pack()
 
-STATIC VOID EFIAPI
-GpFaultHandler (
-  IN EFI_EXCEPTION_TYPE  InterruptType,
-  IN EFI_SYSTEM_CONTEXT  SystemContext
+STATIC_ASSERT (sizeof (T5810_GUI_IDT_GATE) == 16, "X64 IDT gate must be 16 bytes");
+STATIC_ASSERT (
+  sizeof (IA32_DESCRIPTOR) == 10 &&
+  OFFSET_OF (IA32_DESCRIPTOR, Limit) == 0 &&
+  OFFSET_OF (IA32_DESCRIPTOR, Base) == 2,
+  "IA32_DESCRIPTOR must match 10-byte LIDT operand"
+  );
+
+STATIC T5810_GUI_IDT_GATE  mGuiPrivateIdt[256];
+UINTN                      gT5810GuiOriginalGp = 0;
+IA32_DESCRIPTOR            gT5810GuiOriginalIdtr;
+STATIC BOOLEAN             gGpHandlerInstalled = TRUE;
+
+STATIC
+VOID
+InstallGuiGpGate (
+  OUT T5810_GUI_IDT_GATE  *Gate,
+  IN  UINT16              Selector,
+  IN  UINTN               Handler
   )
 {
-  (VOID)InterruptType;
-  if (gMsrProbeActive &&
-      SystemContext.SystemContextX64 != NULL &&
-      SystemContext.SystemContextX64->Rip == (UINTN)gSafeRdmsrRip)
-  {
-    gMsrFaulted                          = TRUE;
-    SystemContext.SystemContextX64->Rax  = 0;
-    SystemContext.SystemContextX64->Rdx  = 0;
-    SystemContext.SystemContextX64->Rip  = (UINTN)gSafeRdmsrResumeRip;
-    return;
-  }
-  CpuDeadLoop ();
+  Gate->OffsetLow    = (UINT16)Handler;
+  Gate->Selector     = Selector;
+  Gate->Ist          = 0;
+  Gate->Attributes   = 0x8E;
+  Gate->OffsetMiddle = (UINT16)(Handler >> 16);
+  Gate->OffsetHigh   = (UINT32)(Handler >> 32);
+  Gate->Reserved     = 0;
 }
 
 STATIC
@@ -71,20 +87,7 @@ InstallGpHandler (
   VOID
   )
 {
-  EFI_STATUS  Status;
-
-  if (gGpHandlerInstalled) {
-    return;
-  }
-  Status = gBS->LocateProtocol (&gEfiCpuArchProtocolGuid, NULL, (VOID **)&gCpuArch);
-  if (EFI_ERROR (Status) || gCpuArch == NULL) {
-    return;
-  }
-  Status = gCpuArch->RegisterInterruptHandler (gCpuArch, EXCEPT_X64_GP_FAULT, GpFaultHandler);
-  // Preserve an existing firmware exception handler and fail closed.
-  if (!EFI_ERROR (Status)) {
-    gGpHandlerInstalled = TRUE;
-  }
+  gGpHandlerInstalled = TRUE;
 }
 
 VOID
@@ -92,10 +95,7 @@ TelemetryShutdown (
   VOID
   )
 {
-  if (gGpHandlerInstalled && gCpuArch != NULL) {
-    (VOID)gCpuArch->RegisterInterruptHandler (gCpuArch, EXCEPT_X64_GP_FAULT, NULL);
-    gGpHandlerInstalled = FALSE;
-  }
+  // Private temporary IDT is restored immediately after every single RDMSR.
 }
 
 STATIC
@@ -105,23 +105,64 @@ SafeReadMsr64 (
   OUT UINT64  *Value
   )
 {
-  UINT64  Res;
+  IA32_DESCRIPTOR     Original;
+  IA32_DESCRIPTOR     Current;
+  T5810_GUI_IDT_GATE  *Gate;
+  UINTN               CopySize;
+  UINT16              CurrentCs;
+  UINT64              OrigOffset;
+  BOOLEAN             CanChain;
+  BOOLEAN             Interrupts;
+  BOOLEAN             Ok;
+  UINT64              OutVal;
 
-  if (!gGpHandlerInstalled || Value == NULL) {
+  if (Value == NULL) {
     return FALSE;
   }
-  gMsrFaulted     = FALSE;
-  gMsrProbeActive = TRUE;
-  MemoryFence ();
-  Res = SafeReadMsr64Asm (Index);
-  MemoryFence ();
-  gMsrProbeActive = FALSE;
-  if (gMsrFaulted) {
-    *Value = 0;
-    return FALSE;
+
+  *Value     = 0;
+  OutVal     = 0;
+  Interrupts = SaveAndDisableInterrupts ();
+  AsmReadIdtr (&Original);
+  CurrentCs = AsmReadCs ();
+  ZeroMem (mGuiPrivateIdt, sizeof (mGuiPrivateIdt));
+
+  CopySize = 0;
+  if (Original.Base != 0) {
+    UINTN  OrigSize = (UINTN)Original.Limit + 1U;
+    CopySize = MIN (OrigSize, sizeof (mGuiPrivateIdt));
+    CopyMem (mGuiPrivateIdt, (CONST VOID *)(UINTN)Original.Base, CopySize);
   }
-  *Value = Res;
-  return TRUE;
+
+  Gate       = &mGuiPrivateIdt[13];
+  OrigOffset = 0;
+  CanChain   = FALSE;
+  if (CopySize >= 14U * sizeof (*Gate)) {
+    OrigOffset = ((UINT64)Gate->OffsetHigh << 32) |
+                 ((UINT64)Gate->OffsetMiddle << 16) |
+                 (UINT64)Gate->OffsetLow;
+    CanChain = (BOOLEAN)((Gate->Attributes & 0x9EU) == 0x8EU &&
+                         Gate->Selector == CurrentCs &&
+                         OrigOffset != 0ULL &&
+                         Gate->Reserved == 0U &&
+                         (Gate->Ist & 0xF8U) == 0U);
+  }
+
+  gT5810GuiOriginalGp   = CanChain ? (UINTN)OrigOffset : 0U;
+  gT5810GuiOriginalIdtr = Original;
+  InstallGuiGpGate (Gate, CurrentCs, (UINTN)T5810GuiGpHandler);
+  Current.Base  = (UINTN)mGuiPrivateIdt;
+  Current.Limit = (UINT16)(MAX (CopySize, 14U * sizeof (*Gate)) - 1U);
+  AsmWriteIdtr (&Current);
+
+  Ok = T5810GuiReadMsrAsm (Index, &OutVal);
+
+  AsmWriteIdtr (&Original);
+  gT5810GuiOriginalGp = 0;
+  SetInterruptState (Interrupts);
+
+  *Value = Ok ? OutVal : 0ULL;
+  return Ok;
 }
 
 STATIC
@@ -517,6 +558,12 @@ ProbeNativeMsrs (
     HasPtm = (BOOLEAN)((ThermEax & BIT6) != 0);
   }
 
+  if (SafeReadMsr64 (0x035U, &Val)) {
+    UINT32  Cores = (UINT32)((Val >> 16) & 0xFFFFU);
+    if (Cores >= 1U && Cores <= 64U) {
+      Caps->PackageCores = (UINT8)Cores;
+    }
+  }
   if (SafeReadMsr64 (0x0CEU, &Val)) {
     Caps->MsrPlatformInfoValid = TRUE;
     Caps->MsrPlatformInfo      = Val;
@@ -542,6 +589,14 @@ ProbeNativeMsrs (
     Caps->MsrTurboRatioLimitValid = TRUE;
     Caps->MsrTurboRatioLimit      = Val;
     Tel->MaxTurbo1CRatio          = (UINT32)(Val & 0xFFU);
+  }
+  if (SafeReadMsr64 (0x1AEU, &Val)) {
+    Tel->MsrTurboRatioLimit1Valid = TRUE;
+    Tel->MsrTurboRatioLimit1      = Val;
+  }
+  if (SafeReadMsr64 (0x1AFU, &Val)) {
+    Tel->MsrTurboRatioLimit2Valid = TRUE;
+    Tel->MsrTurboRatioLimit2      = Val;
   }
   if (SafeReadMsr64 (0x1A2U, &Val)) {
     Tel->MsrTempTargetValid = TRUE;
@@ -623,7 +678,9 @@ QueryLivePwsEc (
       (VOID)GetHealth (2, Tel->Temps[Idx].EcIndex, &Health);
     }
     Tel->Temps[Idx].HealthStatus = Health;
-    if (!EFI_ERROR (GetReading (2, Tel->Temps[Idx].EcIndex, &Raw)) && Raw != 0x7FFFU && Raw != 0xFFFFU) {
+    if (!EFI_ERROR (GetReading (2, Tel->Temps[Idx].EcIndex, &Raw)) &&
+        Raw != 0U && Raw != 0x7FFFU && Raw != 0xFFFFU && Health != 6U)
+    {
       Tel->Temps[Idx].Valid       = TRUE;
       Tel->Temps[Idx].RawReading  = Raw;
       Tel->Temps[Idx].IsSynthetic = FALSE;
@@ -676,7 +733,9 @@ ApplyOvmfMockFixture (
 
   Caps->IsXeonSku                = TRUE;
   Caps->LiveHardwareValidated    = FALSE;
-  Caps->PreDxeRecoveryVerified   = FALSE;
+  // Only the disposable unlocked virtual fixture exercises MRC edits.
+  // No recovery capability is asserted on the actual board.
+  Caps->PreDxeRecoveryVerified = (BOOLEAN)(T5810_OVMF_MOCK_BUILD && T5810_TEST_PROFILE == 3);
   Caps->MsrFlexRatioValid        = TRUE;
   Caps->MsrPlatformInfoValid     = TRUE;
   Caps->MsrTurboRatioLimitValid  = TRUE;
@@ -744,13 +803,22 @@ ApplyOvmfMockFixture (
   Tel->MicrocodeRevValid    = TRUE;
   Tel->MicrocodeRev         = 0x00000043U;
 #else
-  // Unlocked Haswell-EP v3: Xeon E5-1680 v3 (8C, OC_BINS=7 unlocked, XMP 2.0, ReBAR GPU)
+#if T5810_TEST_PROFILE == 4
+  // Synthetic ratio bytes for UI tests only. No guarded physical table yet.
+  CopyAsciiSafe (Tel->CpuBrand, sizeof (Tel->CpuBrand), "Intel(R) Xeon(R) CPU E5-1650 v3 @ 3.50GHz");
+  Caps->PackageCores        = 6;
+  Caps->MsrPlatformInfo     = (35ULL << 8) | (12ULL << 40) | BIT28 | BIT29;
+  Caps->MsrTurboRatioLimit  = 0x0000242425252626ULL;
+  Tel->CurCoreRatio         = 36;
+#else
   CopyAsciiSafe (Tel->CpuBrand, sizeof (Tel->CpuBrand), "Intel(R) Xeon(R) CPU E5-1680 v3 @ 3.20GHz");
-  Caps->CpuSignature        = T5810_CPUID_HASWELL_EP_V3;
   Caps->PackageCores        = 8;
-  Caps->MsrFlexRatio        = (7ULL << 17); // OC_LOCK=0, OC_BINS=7 (unlocked)
   Caps->MsrPlatformInfo     = (32ULL << 8) | (12ULL << 40) | BIT28 | BIT29;
   Caps->MsrTurboRatioLimit  = 0x2626262626272828ULL;
+  Tel->CurCoreRatio         = 38;
+#endif
+  Caps->CpuSignature        = T5810_CPUID_HASWELL_EP_V3;
+  Caps->MsrFlexRatio        = (7ULL << 17);
   Caps->MsrPkgPowerLimit    = (140ULL << 3) | BIT15 | ((168ULL << 3) << 32) | BIT47;
   Caps->MsrUncoreRatioLimit = (12ULL << 8) | 32ULL;
   Caps->EccCapable          = TRUE;
@@ -760,9 +828,8 @@ ApplyOvmfMockFixture (
   Caps->ReBarDeviceDetected = TRUE;
   Caps->ReBarCapBits        = 0x0003F000U; // Up to 16 GiB
   Caps->Mem64ApertureActive = TRUE;
-  Tel->CurCoreRatio         = 38;
-  Tel->MaxNonTurboRatio     = 32;
-  Tel->MaxTurbo1CRatio      = 40;
+  Tel->MaxNonTurboRatio     = (UINT8)(Caps->MsrPlatformInfo >> 8);
+  Tel->MaxTurbo1CRatio      = (UINT8)Caps->MsrTurboRatioLimit;
   Tel->UncoreMinRatio       = 12;
   Tel->UncoreMaxRatio       = 32;
   Tel->CoreVidMv            = 1125;
@@ -1071,7 +1138,7 @@ TelemetrySeedMockNvramIfNeeded (
       IntelBuf[T5810GetFieldDesc (T5810_FID_MMIOH_SIZE)->Offset] = 1;
     }
     IntelBuf[T5810GetFieldDesc (T5810_FID_TURBO_PWR_LIMIT_LOCK)->Offset]   = 0;
-    IntelBuf[T5810GetFieldDesc (T5810_FID_OC_LOCK)->Offset]                = (T5810_TEST_PROFILE == 3) ? 1 : 0;
+    IntelBuf[T5810GetFieldDesc (T5810_FID_OC_LOCK)->Offset]                = (T5810_TEST_PROFILE == 3 || T5810_TEST_PROFILE == 4) ? 1 : 0;
     IntelBuf[T5810GetFieldDesc (T5810_FID_OC_FEATURE)->Offset]             = (T5810_TEST_PROFILE == 3) ? 1 : 0;
     IntelBuf[T5810GetFieldDesc (T5810_FID_CORE_MAX_OC_RATIO)->Offset]      = (T5810_TEST_PROFILE == 3) ? 40 : 0;
     IntelBuf[T5810GetFieldDesc (T5810_FID_CLR_MAX_OC_RATIO)->Offset]       = (T5810_TEST_PROFILE == 3) ? 32 : 27;
@@ -1096,6 +1163,12 @@ TelemetrySeedMockNvramIfNeeded (
     ZeroMem (SetupBuf, sizeof (SetupBuf));
     SetupBuf[0x002A] = (T5810_TEST_PROFILE >= 2) ? 0 : 1; // Above 4G Decoding
     SetupBuf[0x0070] = (T5810_TEST_PROFILE == 2) ? 0 : 1; // Read-only SetupPrep UI gate (0x2AD)
+    SetupBuf[0xDB] = 1;  // UEFI boot, CSM and legacy ROMs off
+    SetupBuf[0x5F] = 3;
+    SetupBuf[0x5E] = 4;
+    SetupBuf[0x1B3] = 1;
+    SetupBuf[0x177] = SetupBuf[0x178] = SetupBuf[0x282] = 1;
+    SetupBuf[0x208] = SetupBuf[0x209] = SetupBuf[0x20A] = SetupBuf[0x20B] = 1;
     SetupBuf[0x002B] = 1;                                 // SR-IOV
     (VOID)gRT->SetVariable (T5810_SETUP_NAME, &gT5810SetupVarStoreGuid, Attr, sizeof (SetupBuf), SetupBuf);
   }
@@ -1120,7 +1193,7 @@ TelemetrySeedMockNvramIfNeeded (
     (VOID)T5810ModConfigSaveProfile (&Cfg, 0, &P0, Caps, NULL);
 
     ZeroMem (&P1, sizeof (P1));
-    if (T5810ClassifyCpu (Caps) == T5810_CPU_UNLOCKED_V3) {
+    if (T5810ClassifyCpu (Caps) == T5810_CPU_UNLOCKED_V3 && Caps->PackageCores == 8) {
       CopyAsciiSafe (P1.Name, sizeof (P1.Name), "E5-1680v3 4.0GHz OC");
       P1.Valid               = 1;
       P1.ReBarEnabled        = 1;
@@ -1143,7 +1216,7 @@ TelemetrySeedMockNvramIfNeeded (
       P1.Pl2Watts        = 205;
       P1.CurrentLimitRaw = 0x0680U;
       (VOID)T5810ModConfigSaveProfile (&Cfg, 1, &P1, Caps, NULL);
-    } else {
+    } else if (T5810ClassifyCpu (Caps) == T5810_CPU_LOCKED_V4) {
       CopyAsciiSafe (P1.Name, sizeof (P1.Name), "Quiet 135W Eco");
       P1.Valid           = 1;
       P1.ReBarEnabled    = 1;

@@ -121,7 +121,7 @@ WriteReport (EFI_FILE_PROTOCOL *File)
   UINTN I;
   EFI_STATUS Status;
   AsciiSPrint (Line, sizeof (Line),
-    "T5810 Setup 3.5  mock=%u  A34 stores=%u\r\nCPU=%06X microcode=%08X valid=%u\r\n"
+    "Blasted Bios  T5810 A34  mock=%u  A34 stores=%u\r\nCPU=%06X microcode=%08X valid=%u\r\n"
     "Requested ReBAR=%u limit=%a TBU=%u NVMe=%u\r\n",
     (UINT32)T5810_OVMF_MOCK_BUILD, (UINT32)gStoresLiveLoaded, gCaps.CpuSignature,
     gTel.MicrocodeRev, (UINT32)gTel.MicrocodeRevValid,
@@ -133,7 +133,9 @@ WriteReport (EFI_FILE_PROTOCOL *File)
     for (I = 0; I < T5810_FID_COUNT; I++) {
       CONST T5810_FIELD_DESC *Desc = &gT5810BoardProfile[I];
       UINT32 Saved, Staged;
-      if (Desc->Category != T5810_CAT_PCIE_MMIO_REBAR ||
+      if ((Desc->Category != T5810_CAT_PCIE_MMIO_REBAR &&
+           !(IsUnlockedCpu () && Desc->Id >= T5810_FID_XE_RATIO_LIMIT_01 &&
+             (UINTN)(Desc->Id - T5810_FID_XE_RATIO_LIMIT_01) < BenchCoreCount ())) ||
           EFI_ERROR (T5810StoreGetOriginalField (&gSession, Desc->Id, &Saved)) ||
           EFI_ERROR (T5810StoreGetField (&gSession, Desc->Id, &Staged))) continue;
       AsciiSPrint (Line, sizeof (Line), "%a  saved=%u staged=%u\r\n", FieldLabel (Desc), Saved, Staged);

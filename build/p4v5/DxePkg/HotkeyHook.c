@@ -29,6 +29,7 @@
 #define ANY_MOD_MASK    (SHIFT_MOD_MASK | CTRL_MOD_MASK | ALT_MOD_MASK)
 
 STATIC VOID                             *mAmiPostNotifyReg     = NULL;
+STATIC VOID                             *mConInExNotifyReg     = NULL;
 STATIC T5810_AMI_POST_MANAGER_PROTOCOL  *mHookedPostMgr        = NULL;
 STATIC T5810_AMI_POST_MAIN_LOOP         mOrigMainSetupLoop     = NULL;
 STATIC EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL *mHookedConInEx       = NULL;
@@ -324,15 +325,78 @@ T5810ReadKeyStrokeExHook (
 }
 
 STATIC
+BOOLEAN
+TryHookConInEx (
+  VOID
+  )
+{
+  EFI_STATUS                         Status;
+  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *ConInEx;
+
+  if (mHookedConInEx != NULL) {
+    return TRUE;
+  }
+  if (gST == NULL || gST->ConsoleInHandle == NULL || gBS == NULL) {
+    return FALSE;
+  }
+  if (gDxeCtx.ModConfig.Watchdog.SafeModeActive != 0U ||
+      (!T5810_GUI_ONLY && !gDxeCtx.Status.ApplyCustomActions))
+  {
+    return FALSE;
+  }
+
+  ConInEx = NULL;
+  Status  = gBS->HandleProtocol (
+                   gST->ConsoleInHandle,
+                   &gEfiSimpleTextInputExProtocolGuid,
+                   (VOID **)&ConInEx
+                   );
+  if (!EFI_ERROR (Status) && ConInEx != NULL && ConInEx->ReadKeyStrokeEx != NULL &&
+      ConInEx->ReadKeyStrokeEx != T5810ReadKeyStrokeExHook)
+  {
+    mHookedConInEx           = ConInEx;
+    mOrigReadKeyStrokeEx     = ConInEx->ReadKeyStrokeEx;
+    ConInEx->ReadKeyStrokeEx = T5810ReadKeyStrokeExHook;
+    return TRUE;
+  }
+  return FALSE;
+}
+
+VOID
+T5810HotkeyUnhookConIn (
+  VOID
+  )
+{
+  if (mHookedConInEx != NULL && mOrigReadKeyStrokeEx != NULL) {
+    mHookedConInEx->ReadKeyStrokeEx = mOrigReadKeyStrokeEx;
+    mHookedConInEx                  = NULL;
+    mOrigReadKeyStrokeEx            = NULL;
+  }
+}
+
+STATIC
+VOID
+EFIAPI
+OnConInExInstalled (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  (VOID)Event;
+  (VOID)Context;
+  if (mHookedPostMgr != NULL) {
+    (VOID)TryHookConInEx ();
+  }
+}
+
+STATIC
 EFI_STATUS
 EFIAPI
 T5810AmiPostManagerEntryHook (
   VOID
   )
 {
-  EFI_STATUS                         Status;
-  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL  *ConInEx;
-  BOOLEAN                            HookedIn;
+  EFI_STATUS  Status;
 
   if (mOrigMainSetupLoop == NULL) {
     return EFI_NOT_READY;
@@ -340,35 +404,13 @@ T5810AmiPostManagerEntryHook (
 
   // Never intercept under Safe Mode.
   if (gDxeCtx.ModConfig.Watchdog.SafeModeActive != 0U || (!T5810_GUI_ONLY && !gDxeCtx.Status.ApplyCustomActions)) {
+    T5810HotkeyUnhookConIn ();
     return mOrigMainSetupLoop ();
   }
 
-  ConInEx  = NULL;
-  HookedIn = FALSE;
-  if (gST != NULL && gST->ConsoleInHandle != NULL && gBS != NULL) {
-    Status = gBS->HandleProtocol (
-                    gST->ConsoleInHandle,
-                    &gEfiSimpleTextInputExProtocolGuid,
-                    (VOID **)&ConInEx
-                    );
-    if (!EFI_ERROR (Status) && ConInEx != NULL && ConInEx->ReadKeyStrokeEx != NULL &&
-        ConInEx->ReadKeyStrokeEx != T5810ReadKeyStrokeExHook)
-    {
-      mHookedConInEx           = ConInEx;
-      mOrigReadKeyStrokeEx     = ConInEx->ReadKeyStrokeEx;
-      ConInEx->ReadKeyStrokeEx = T5810ReadKeyStrokeExHook;
-      HookedIn                 = TRUE;
-    }
-  }
-
+  (VOID)TryHookConInEx ();
   Status = mOrigMainSetupLoop ();
-
-  if (HookedIn && mHookedConInEx != NULL && mOrigReadKeyStrokeEx != NULL) {
-    mHookedConInEx->ReadKeyStrokeEx = mOrigReadKeyStrokeEx;
-    mHookedConInEx                  = NULL;
-    mOrigReadKeyStrokeEx            = NULL;
-  }
-
+  T5810HotkeyUnhookConIn ();
   return Status;
 }
 
@@ -399,7 +441,19 @@ TryHookAmiPostManager (
   mOrigMainSetupLoop                  = PostMgr->MainSetupLoop;
   PostMgr->MainSetupLoop              = T5810AmiPostManagerEntryHook;
   gDxeCtx.Status.HotkeyHookInstalled  = TRUE;
-  CopyHotkeyMsg (gDxeCtx.Status.HotkeyReason, sizeof (gDxeCtx.Status.HotkeyReason), "AMI_POST_MANAGER_PROTOCOL vtable[0] hooked");
+
+  // Hook ConsoleInHandle SimpleTextInputEx immediately (not only inside MainSetupLoop)
+  // so A34 AMITSE early-POST timer polling before Bds step 53 also intercepts F2.
+  if (!TryHookConInEx () && mConInExNotifyReg == NULL) {
+    EFI_EVENT  ConEvt = NULL;
+    if (!EFI_ERROR (gBS->CreateEvent (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnConInExInstalled, NULL, &ConEvt)) &&
+        ConEvt != NULL)
+    {
+      gBS->RegisterProtocolNotify (&gEfiSimpleTextInputExProtocolGuid, ConEvt, &mConInExNotifyReg);
+    }
+  }
+
+  CopyHotkeyMsg (gDxeCtx.Status.HotkeyReason, sizeof (gDxeCtx.Status.HotkeyReason), "AMI_POST_MANAGER_PROTOCOL + early ConInEx hooked");
   T5810PublishStatus (&gDxeCtx);
 }
 

@@ -2,7 +2,7 @@
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "toolchain/edk2/edksetup.bat").exists())
 EDK = ROOT / "toolchain/edk2"
 PKG = "MdeModulePkg/Bus/Pci/NvmExpressDxe"
 OUT = Path(__file__).resolve().parent / "NvmeUpstream"

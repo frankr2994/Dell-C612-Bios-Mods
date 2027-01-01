@@ -82,7 +82,7 @@
 #define T5810_MAX_PCI_DEVS     24U
 #define T5810_MAX_DIMM_SLOTS   8U
 #define T5810_MAX_HII_FORMS    48U
-#define T5810_MAX_TAB_ITEMS    80U
+#define T5810_MAX_TAB_ITEMS    128U
 
 typedef struct {
   CONST CHAR8  *Name;
@@ -154,6 +154,10 @@ typedef struct {
   UINT64   MsrPerfStatus;       // MSR 0x198: bits 15:8 curr ratio, bits 47:32 core VID
   BOOLEAN  MsrOcMailboxValid;
   UINT64   MsrOcMailbox;        // MSR 0x150 passive readback only
+  BOOLEAN  MsrTurboRatioLimit1Valid;
+  UINT64   MsrTurboRatioLimit1; // MSR 0x1AE (9C..16C turbo limits)
+  BOOLEAN  MsrTurboRatioLimit2Valid;
+  UINT64   MsrTurboRatioLimit2; // MSR 0x1AF (17C..24C turbo limits)
   BOOLEAN  MsrTempTargetValid;
   UINT32   TjMaxC;              // MSR 0x1A2[23:16]
   BOOLEAN  CoreTempValid;
@@ -202,6 +206,8 @@ typedef struct {
   UINT32                         Width;
   UINT32                         Height;
   UINT32                         ModeIndex;
+  UINT32                         OrigModeIndex;
+  BOOLEAN                        ModeChanged;
 } T5810_FB;
 
 typedef struct {

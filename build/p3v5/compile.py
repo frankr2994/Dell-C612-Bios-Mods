@@ -14,13 +14,14 @@ if not __debug__:
 here = Path(__file__).resolve().parent
 os.chdir(here)
 subprocess.run([sys.executable, "classic_assets.py"], check=True)
+subprocess.run([sys.executable, "-B", "board_fields.py"], check=True)
 tools = next(root / "toolchain" for root in here.parents if (root / "toolchain/edk2/edksetup.bat").exists())
 
 # Regenerate font header deterministically if absent.
 if not (here / "GuiPkg/Font8x16.h").exists():
     subprocess.run([sys.executable, "gen_font.py"], check=True)
 
-MODES = ["real", "v4", "v3", "unlocked"]
+MODES = ["real", "v4", "v3", "unlocked", "1650"]
 MAX_LZMA_BYTES = 300 * 1024  # Hard size gate: < 300 KiB LZMA-compressed
 LZMA_EXE = tools / "edk2/BaseTools/Bin/Win32/LzmaCompress.exe"
 

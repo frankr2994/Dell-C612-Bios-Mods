@@ -1,7 +1,9 @@
 # T5810ModInitDxe & Gated T5810NvmExpressDxe (`build/p4v5/`)
 
 **Offline write-locked builds / pending physical T5810 bench testing. Do not flash or assemble ROMs without separate `p5v6` authorization.**
-Early DXE driver (`T5810ModInitDxe.efi`) and boot-latched, gated EDK2 NVMe bus driver (`T5810NvmExpressDxe.efi`) linked against `build/p2v2/ConfigLib` (schema `0x0202`). Preserves `build/p4v1/`–`build/p4v4/` and `build/p5v1/`–`build/p5v5/` untouched.
+The early DXE driver and gated EDK2 NVMe driver in this worktree build against the same [generated ConfigLib](../p3v5/board_fields.py) as the classic GUI. The 240-byte schema remains `0x0202`. The base p2v2 package is unchanged. The local EDK2 output directory is `Build/T5810DxeSetup35`.
+
+The DXE profile validates whole millivolts against the signed offset and unsigned target representations. Hardware acceptance and electrical limits remain unverified. The mock test checks a 1,450 mV core request, ring override, signed offsets and rejected overflows. The engine checks the returned voltage mode and values before queuing S3 replay.
 
 ## Build, Measure & OVMF Verification
 
@@ -9,7 +11,7 @@ Early DXE driver (`T5810ModInitDxe.efi`) and boot-latched, gated EDK2 NVMe bus d
 # Materialize pinned edk2-stable202611 NvmExpressDxe in ignored NvmeUpstream/ and compile all targets
 python build/p4v5/compile.py
 
-# Run full 44-boot QEMU/OVMF verification suite (496 checks, including 20 NVMe boots)
+# Run full 44-boot QEMU/OVMF verification suite, including 20 NVMe boots
 python build/p4v5/run.py
 
 # Verify binding versions (0x10 prod vs 0x11 test), GUIDs, DEPEX, and projected Dell DXE footprint
@@ -33,7 +35,11 @@ For offline TBU flag toggling on raw 240-byte v0202 `T5810ModConfig` payloads:
   - Skips zero-capacity namespace holes (`NN=256` empty IDs) and unwinds controller/child handles cleanly on post-publication Start failure.
 - **GUI FFS GUID linkage:** `T5810_GUI_FFS_FILE_GUID` in `DxePkg/Include/T5810DxeInternal.h` matches `build/p3v4/GuiPkg/T5810Gui.inf` (`5810D303-C612-4A34-8B2E-202612190003`).
 
-## Local Write-Locked Measurements (`measure.py`)
+## Current Setup 3.5 results
+
+The January 1 voltage build passed 499 checks across 44 QEMU boots with no OVMF ASSERTs. With the ratio ordering GUI update, the three modules measure 1,263,616 bytes of PE data and 246,834 bytes compressed individually. The projected free space in Dell DXE is 511,072 bytes using the original early microcode. The [handoff](../../handoff.md) records the current SHA-256 values. Continue to use the stock early microcode path for the unlocked E5-1650 v3.
+
+## Historical write-locked measurements with Setup 3.4
 
 No FFS files or ROM images were assembled. Verified by `python -B build/p4v5/measure.py`:
 
@@ -46,7 +52,7 @@ No FFS files or ROM images were assembled. Verified by `python -B build/p4v5/mea
 
 - **Projected Dell DXE FV (`BDB6C5ED`) remaining free space:** **`1,569,888` B** (NoTBU) or **`1,535,040` B** (WithTBU, adding the `34,848`-byte aligned relocated `0x306F2` microcode FFS `5810C306-C612-4A34-B404-202612190004`, `239,960` B total = `13.519%`). Whole-FV LZMA compression and future active builds may differ slightly.
 
-## OVMF Verification
+## Historical OVMF verification before voltage entry changes
 
 `python build/p4v5/run.py` passed **496/496 checks across 44 QEMU/OVMF boots with 0 OVMF ASSERTs**, including **291 checks across 20 NVMe boots** plus all 24 TBU/NoTBU/ReBAR/F2/Safe Mode regression boots:
 

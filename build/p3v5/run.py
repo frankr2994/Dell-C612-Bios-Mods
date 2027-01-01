@@ -1,6 +1,7 @@
 """Automated QEMU/OVMF visual & functional verification suite (and interactive launcher) for T5810Gui.efi."""
 import argparse
 import hashlib
+import importlib.util
 import io
 import os
 import subprocess
@@ -16,6 +17,9 @@ here = Path(__file__).resolve().parent
 os.chdir(here)
 tools = next(root / "toolchain" for root in here.parents if (root / "toolchain/edk2/edksetup.bat").exists())
 sys.path.insert(0, str(tools / "python"))
+# The local fs dependency imports pkg_resources, removed from recent setuptools.
+if not importlib.util.find_spec("pkg_resources"):
+    sys.path.append(str(Path(sys.prefix) / "Lib/site-packages/pip/_vendor"))
 from pyfatfs.PyFat import PyFat
 from pyfatfs.PyFatFS import PyFatFS
 
@@ -93,8 +97,8 @@ def convert_ppm_to_png(ppm: Path, png: Path) -> tuple[int, int, int]:
 
 
 def run_interactive(mode: str, fresh: bool = False) -> None:
-    assert mode in ["real", "v4", "v3", "unlocked"]
-    out = Path("runs") / f"classic-{mode}"
+    assert mode in ["real", "v4", "v3", "unlocked", "1650"]
+    out = Path("runs") / f"blasted-{mode}"
     out.mkdir(parents=True, exist_ok=True)
     exe = Path("bin") / mode / "EFI/BOOT/BOOTX64.EFI"
     assert exe.exists(), f"Missing binary {exe}; run compile.py first."
@@ -104,11 +108,19 @@ def run_interactive(mode: str, fresh: bool = False) -> None:
     if fresh or not nv.exists():
         create_fresh_varstore(nv)
     create_esp_image(disk, exe)
+    # A second, persistent virtual USB target keeps exports across launches.
+    target = out / "capture.img"
+    if not target.exists():
+        with target.open("xb") as stream:
+            stream.truncate(128 << 20)
+        fat = PyFat()
+        fat.mkfs(str(target), 32, label="BLASTED", volume_id=58105)
+        fat.close()
 
     cmd = [
         str(QEMU_DIR / "qemu-system-x86_64.exe"),
         "-machine", "q35,accel=tcg",
-        "-name", "T5810 Classic Setup - OVMF Preview",
+        "-name", "Blasted Bios - T5810 Preview",
         "-rtc", "base=localtime",
         "-cpu", "qemu64",
         "-vga", "std",
@@ -120,10 +132,24 @@ def run_interactive(mode: str, fresh: bool = False) -> None:
         "-device", "qemu-xhci",
         "-device", "usb-kbd",
         "-device", "usb-mouse",
-        "-device", "usb-storage,drive=boot,bootindex=1",
+        "-device", "usb-storage,drive=boot,removable=off,bootindex=1",
+        "-drive", "if=none,id=cap,format=raw,file=capture.img",
+        "-device", "usb-storage,drive=cap,removable=on,bootindex=2",
     ]
     print(f"Launching interactive QEMU ({mode}) — close QEMU window or press ESC in GUI to exit.")
-    subprocess.run(cmd, cwd=out, check=False)
+    subprocess.run(cmd, cwd=out, check=True)
+    # Only copy known output types to a new local folder after QEMU closes.
+    import re
+    from datetime import datetime
+    with PyFatFS(str(target), read_only=True) as fs:
+        exports = [f for f in fs.listdir("/") if re.fullmatch(
+            r"T5810[0-9]{3}\.(BMP|TXT)|BB[123]-[0-9]{2}\.CFG", f)]
+        if exports:
+            dest = out / datetime.now().strftime("Exports-%Y%m%d-%H%M%S-%f")
+            dest.mkdir()
+            for name in exports:
+                (dest / name).write_bytes(fs.readbytes(name))
+            print(f"Saved exports to {dest.resolve()}")
 
 
 class QemuGuiSession:
@@ -169,6 +195,7 @@ class QemuGuiSession:
             fat.close()
             with PyFatFS(str(target)) as fs:
                 fs.writebytes("T5810000.BMP", b"existing")
+                fs.writebytes("BB2-00.CFG", b"invalid profile")
             cmd += ["-drive", "if=none,id=cap,format=raw,file=capture.img",
                     "-device", "usb-storage,drive=cap,removable=on,bootindex=2"]
         self.log_fh = open(self.out / "qemu.txt", "wb")
@@ -295,6 +322,11 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk(info[0] == 1024 and info[1] == 768, f"v4_dashboard_1024x768 ({info[0]}x{info[1]})")
             sess.send_key("f12", wait_s=2.0)
             sess.send_key("f8", wait_s=1.0)
+            for key in ("f9", "down", "f4", "up", "f3", "right", "f4"):
+                sess.send_key(key, wait_s=0.55)
+            shots.append(sess.screendump("usb_profile.png")[0])
+            sess.send_key("esc")
+            sess.send_key("f5")
             sess.send_key("4")
             sess.send_key("down")
             sess.send_key("v")
@@ -328,6 +360,10 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk("ucode=0xB000038 tbu=0" in log, "v4_ucode_and_tbu_zero")
             capture = out / "capture.img"
             chk(read_esp_file(capture, "T5810000.BMP") == b"existing", "usb_preserve_existing")
+            chk("PROFILE_USB export=0 slot=2 status=Bad Buffer Size" in log, "truncated_profile_rejected")
+            chk("PROFILE_USB export=1 slot=1 status=Success" in log and
+                "PROFILE_USB export=0 slot=1 status=Success" in log and
+                (read_esp_file(capture, "BB1-00.CFG") or b"").startswith(b"B581"), "usb_profile_round_trip")
             bmp = read_esp_file(capture, "T5810001.BMP")
             chk(bmp is not None and bmp[:2] == b"BM", "usb_bmp_created")
             with Image.open(io.BytesIO(bmp)) as screen:
@@ -336,7 +372,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             chk(b"Above 4G Decoding" in report and b"PCI " in report and b"mock=1" in report,
                 "usb_report_has_settings_and_pci")
             chk("TAB id=1 items=20 hidden=50" in log, "v4_oc_tab_hides_50_unlocked_and_tbu_fields")
-            chk("TAB id=2 items=17 hidden=1" in log, "v4_memory_tab_hides_xmp_when_absent")
+            chk("TAB id=2 items=35 hidden=1" in log, "v4_memory_tab_hides_xmp_when_absent")
             chk("DXE_BLOCKED edit=10 reason=unsupported_arch tbu=0" in log, "v4_tbu_gated_off_in_f9")
             chk("END T5810GUI status=OK" in log, "v4_clean_exit")
 
@@ -460,8 +496,16 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             for _ in range(10):
                 sess.send_key("tab", wait_s=0.25)
             sess.send_key("right", wait_s=0.5)  # Must block TBU v3 on unlocked CPU
+            sess.send_key("tab", wait_s=0.25)   # 11: Core max OC ratio
+            sess.send_key("right", wait_s=0.4)  # 0 -> 32x (dynamic base ratio)
+            sess.send_key("tab", wait_s=0.25)   # 12: VR current (1/8A)
+            sess.send_key("right", wait_s=0.4)  # 0 -> 8 (1.0 A)
+            sess.send_key("tab", wait_s=0.25)   # 13: SVID VCCIN mV
+            for ch in "1900":
+                sess.send_key(ch, wait_s=0.2)
+            sess.send_key("ret", wait_s=0.4)
             sess.send_key("esc")
-            # OC & Power tab: all 70 controls unlocked/visible (TBU v3 hidden)
+            # OC & Power tab: 8-core unlocked CPU dynamically hides unused 9C..24C bins (54 visible, 16 hidden)
             sess.send_key("2")
             p, _ = sess.screendump("unlocked_oc_power.png")
             shots.append(p)
@@ -486,8 +530,30 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
 
             sess.send_key("left")
             shots.append(sess.screendump("bios_versions.png")[0])
+            for key in ("f11", "minus", "ret"):
+                sess.send_key(key, wait_s=0.45)
+            shots.append(sess.screendump("boot_priorities.png")[0])
+            for key in ("f5", "esc"):
+                sess.send_key(key, wait_s=0.35)
+            for key in ("down", "spc", "f10", "c", "esc", "spc"):
+                sess.send_key(key, wait_s=0.4)
             sess.send_key("7")
+            for key in ("spc", "down", "spc", "up", "spc", "down", "spc"):
+                sess.send_key(key, wait_s=0.4)
+            for key in ("ret", "3", "5", "ret"):
+                sess.send_key(key, wait_s=0.35)
             shots.append(sess.screendump("power_limits.png")[0])
+            sess.send_key("3")
+            shots.append(sess.screendump("chipset.png")[0])
+            # Seven chipset fields, ECC, DIMM profile, then the A34 frequency list.
+            for _ in range(9):
+                sess.send_key("down", wait_s=0.25)
+            sess.send_key("ret")
+            for _ in range(13):
+                sess.send_key("down", wait_s=0.22)
+            shots.append(sess.screendump("ddr_rate.png")[0])
+            sess.send_key("ret")
+            sess.send_key("7")
             sess.send_key("right")
             sess.send_key("esc")
             sess.send_key("4")
@@ -514,6 +580,9 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             for _ in range(3):
                 sess.send_key("down", wait_s=0.25)
             shots.append(sess.screendump("port_policy.png")[0])
+            sess.send_key("spc")  # Dell global speed, Auto -> Gen1
+            for key in ("pgdn", "pgdn", "down", "down", "down"):
+                sess.send_key(key, wait_s=0.3)
             sess.send_key("spc")
             sess.send_key("esc")  # Return from detailed slot inspector.
             # Open F10 Save & Exit Diff Modal -> capture before commit
@@ -529,8 +598,11 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
 
             chk("DXE edit=0" in log1, "profile_power_edit")
             chk("DXE_BLOCKED edit=10 reason=unsupported_arch tbu=0" in log1, "unlocked_tbu_gated_off_in_f9")
+            chk("DXE edit=11 value=32" in log1, "unlocked_f9_core_max_oc_ratio")
+            chk("DXE edit=12 value=8" in log1, "unlocked_f9_vr_current_limit")
+            chk("VOLTAGE staged field=13 value=1900" in log1, "unlocked_f9_svid_vccin_override")
             chk("arch=unlocked-v3" in log1, "unlocked_archetype_unlocked_v3")
-            chk("TAB id=1 items=70 hidden=0" in log1, "unlocked_oc_tab_exposes_all_70_controls")
+            chk("TAB id=1 items=54 hidden=16" in log1, "unlocked_oc_tab_filters_to_detected_8_cores")
             chk("EDIT fid=1 c75_lock_enabled=1" in log1, "unlocked_c75_inverted_toggle_staged")
             chk("COMMIT_MODCFG status=EFI_SUCCESS tbu=0" in log1, "unlocked_modcfg_tbu_remains_0")
             chk("COMMIT status=EFI_SUCCESS verified=1" in log1, "unlocked_f10_commit_and_readback_verified")
@@ -541,12 +613,22 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
             assert modcfg_unl is not None
             chk("TOPOLOGY checks=14 q35=1 nvme=0" in log1, "slot_fixtures_and_live_q35_walk")
             chk("EDIT_BLOCKED fid=101 reason=Read-only firmware reference" in log1, "port_speed_read_only")
+            chk("REBAR boot conflict" in log1, "legacy_boot_conflict_rejected")
+            chk("BOOT_MENU moved=1" in log1 and "BOOT_MENU next=" in log1 and
+                "BOOT_MENU reset" in log1, "uefi_priority_next_and_discard")
+            chk("DEPENDENCY fid=151 blocked" in log1 and "EDIT fid=151 old=0 new=1" in log1,
+                "fan_level_only_in_auto")
+            chk("EDIT fid=172 old=3 new=1" in log1, "dell_link_speed_encoding")
+            chk("EDIT fid=151 old=0 new=35" in log1, "fan_minimum_numeric_input")
             chk("EDIT nvme=1" in log1 and modcfg_unl[15] == 1, "nvme_opt_in_saved")
             chk("CHOICE open=Re-Size BAR Support count=2" in log1 and
                 "CHOICE open=Re-Size BAR Size Limit count=9" in log1, "classic_value_menus")
-            first_page = log1.split("TAB id=1 items=70 hidden=0")[1]
+            first_page = log1.split("TAB id=1 items=54 hidden=16")[1]
             chk("EDIT" not in first_page and "CHOICE" not in first_page,
                 "classic_home_ignores_hidden_edits")
+            import struct
+            chk(struct.unpack_from("<HBBBH", modcfg_unl, 20 + 44) == (8, 32, 0, 0, 1900),
+                "unlocked_modcfg_new_oc_fields_persisted")
             chk(log1.count("REBAR preset staged") == 2 and "EDIT modcfg_rebar=0" in log1,
                 "rebar_toggle_stages_defaults")
             chk("TAB id=7" in log1 and "TAB id=6 items=" in log1 and "NAV save review" in log1,
@@ -589,6 +671,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
 
                 chk("WATCHDOG_SIM apply1=1 apply2=1 apply3=0 safemode=1 attempts=2" in log2, "safemode_2fail_triggers_on_boot3")
                 chk("q35=1 nvme=1" in log2, "nvme_request_persisted_across_boot")
+                chk("EXTENDED fan=35 link=1 rate=13" in log2, "native_policy_survives_reboot")
                 chk("REBAR stores above=0 alloc=0 space=0 base=5 size=1" in log1 and
                     "REBAR stores above=1 alloc=1 space=2 base=0 size=0" in log2,
                     "rebar_all_five_dependencies_persisted")
@@ -610,7 +693,7 @@ def verify_mode(mode: str) -> tuple[int, list[Path]]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="T5810Gui.efi QEMU/OVMF test & interactive launcher")
-    ap.add_argument("--interactive", metavar="MODE", choices=["real", "v4", "v3", "unlocked"],
+    ap.add_argument("--interactive", metavar="MODE", choices=["real", "v4", "v3", "unlocked", "1650"],
                     help="Launch interactive QEMU window for manual keyboard/mouse navigation")
     ap.add_argument("--fresh", action="store_true", help="Reset interactive OVMF varstore before launch")
     ap.add_argument("modes", nargs="*", help="Modes to verify automatically (default: real v4 v3 unlocked)")

@@ -36,15 +36,28 @@ def array(name, values):
     lines.append("};")
 
 
-# Only source the frame. The black menu well, clock and values are live.
-array("mHeader", strip(0, 0, 1024, 150))
+# The original nameplate is excluded from the EFI. Its replacement is
+# typeset by the renderer over a continuation of the dark header.
+def header():
+    for row in range(150):
+        if row < 24:
+            yield from strip(0, row, 424, 1)
+            for _ in range(4):
+                yield from strip(368, row, 44, 1)
+            yield from strip(600, row, 424, 1)
+        else:
+            yield from strip(0, row, 1024, 1)
+
+
+array("mHeader", header())
 array("mLeftEdge", strip(0, 150, 64, 544))
 array("mRightEdge", strip(936, 150, 88, 544))
 array("mFooter", strip(0, 694, 1024, 74))
 array("mWeave", strip(408, 480, 24, 24))
-for size in [15, 28]:
-    font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts/verdana.ttf"), size)
-    glyphs = range(32, 127) if size == 15 else range(48, 59)
+for size in [15, 28, 20]:
+    face = "verdanab.ttf" if size == 20 else "verdana.ttf"
+    font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts" / face), size)
+    glyphs = range(48, 59) if size == 28 else range(32, 127)
     bits, metrics = bytearray(), []
     for cp in glyphs:
         char = chr(cp)

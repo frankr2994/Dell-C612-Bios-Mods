@@ -22,7 +22,14 @@ ClassicHome (VOID)
   if (Found && Ratio) AsciiSPrint (A, sizeof (A), "%u", Ratio);
   else AsciiStrCpyS (A, sizeof (A), "Auto");
   AsciiSPrint (B, sizeof (B), "%u", gTel.MaxNonTurboRatio);
-  ClassicRow (283, "CPU Clock Ratio", A, gTel.MaxNonTurboRatio ? B : NULL, mHomeIndex == 2, FALSE, FALSE);
+  if (IsUnlockedCpu ()) {
+    CHAR8  Tag[24];
+    AsciiSPrint (Tag, sizeof (Tag), "%u-Core Unlocked", (UINT32)BenchCoreCount ());
+    ClassicRow (283, "Active-Core Turbo Ratios  [B]", BenchPending () ? "Staged" : "Inspect",
+                Tag, mHomeIndex == 2, FALSE, TRUE);
+  } else {
+    ClassicRow (283, "CPU Clock Ratio", A, gTel.MaxNonTurboRatio ? B : NULL, mHomeIndex == 2, FALSE, FALSE);
+  }
   if (gTel.TelemetryIsMock && gTel.CurCoreRatio) {
     AsciiSPrint (A, sizeof (A), "%u.%u0GHz", gTel.CurCoreRatio / 10, gTel.CurCoreRatio % 10);
     AsciiSPrint (B, sizeof (B), "%u.%u0GHz", gTel.MaxNonTurboRatio / 10, gTel.MaxNonTurboRatio % 10);
@@ -48,6 +55,16 @@ OpenHomeItem (VOID)
   T5810_FIELD_ID Start = mHomeIndex == 1 ? T5810_FID_CORE_VOLT_MODE :
                          mHomeIndex == 2 ? T5810_FID_CPU_CORE_RATIO :
                          mHomeIndex == 3 && !IsLockedV3 () ? T5810_FID_TURBO_MODE : T5810_FID_NONE;
+  if (mHomeIndex == 1 && IsUnlockedCpu ()) {
+    mSetting = 8;
+    gModal = MODAL_OC_F9;
+    gNeedsRedraw = TRUE;
+    return;
+  }
+  if (mHomeIndex == 2 && IsUnlockedCpu ()) {
+    OpenBench ();
+    return;
+  }
   SwitchTab (Tabs[mHomeIndex]);
   mHome = FALSE;
   mReturnHome = TRUE;
@@ -66,12 +83,13 @@ OpenHomeItem (VOID)
 STATIC VOID
 ClassicSettings (VOID)
 {
-  INT32 Rows = 23;
+  INT32 Top = gActiveTab == TAB_FIRMWARE ? 261 : 151;
+  INT32 Rows = gActiveTab == TAB_FIRMWARE ? 6 : 23;
   gListRowHeight = 22;
   if (gSelIdx < gScrollTop) gScrollTop = gSelIdx;
   if (gSelIdx >= gScrollTop + Rows) gScrollTop = gSelIdx - Rows + 1;
   gScrollTop = MIN (gScrollTop, MAX (0, (INT32)gTabItemCount - Rows));
-  gListAreaRect = (T5810_RECT){56,151,876,Rows*22};
+  gListAreaRect = (T5810_RECT){56,Top,876,Rows*22};
   for (INT32 R = 0; R < Rows && R + gScrollTop < (INT32)gTabItemCount; R++) {
     INT32 Idx = R + gScrollTop;
     T5810_LIST_ITEM *Item = &gTabItems[Idx];
@@ -99,7 +117,7 @@ ClassicSettings (VOID)
       ZeroMem (&Eval, sizeof (Eval));
       (VOID)T5810EvaluateField (&gSession, &gCaps, D->Id, &Eval);
       Name = FieldLabel (D);
-      Dim = (BOOLEAN)(!Eval.Editable || Eval.UiGrayed);
+      Dim = (BOOLEAN)(!Eval.Editable || Eval.UiGrayed || FieldRequirement (D->Id) != NULL);
       FormatFieldValue (D, Eval.StagedValue, B, sizeof (B));
       Value = B;
       if (D->Id == T5810_FID_OC_LOCK) {
@@ -111,12 +129,21 @@ ClassicSettings (VOID)
         UINTN Port = D->Id - T5810_FID_IIO_PORT1_BIFURC;
         UINTN Slot = Port == 2 ? 4 : Port+1;
         Name = Names[Port];
-        AsciiSPrint (Extra, sizeof (Extra), "%a", SlotState (&mSlots, Slot));
+        PHYSICAL_SLOT *S = &mSlots.Slots[Slot-1];
+        Extra[0] = 0;
+        for (UINTN F = 0; F < 4; F++) {
+          if ((S->Functions & (1U << F)) && S->Width[F]) {
+            CHAR8 Link[12];
+            AsciiSPrint (Link, sizeof (Link), "%ax%u/G%u", Extra[0] ? " " : "", (UINT32)S->Width[F], (UINT32)S->Gen[F]);
+            AsciiStrCatS (Extra, sizeof (Extra), Link);
+          }
+        }
+        if (!Extra[0]) AsciiSPrint (Extra, sizeof (Extra), "%a", SlotState (&mSlots, Slot));
       } else if (Eval.StagedValue != Eval.CommittedValue && AsciiStrLen (Value) < 11 && D->Id != T5810_FID_OC_LOCK) {
         FormatFieldValue (D, Eval.CommittedValue, Extra, sizeof (Extra));
       }
     }
-    ClassicRow (151+R*22, Name, Value, Extra, gSelIdx == Idx, Dim, FALSE);
+    ClassicRow (Top+R*22, Name, Value, Extra, gSelIdx == Idx, Dim, FALSE);
   }
   if (gTabItemCount > (UINTN)Rows) {
     INT32 Thumb = 506*Rows/(INT32)gTabItemCount;
@@ -157,19 +184,17 @@ ClassicFirmware (VOID)
   ClassicRow (173, "CPU Microcode Revision", gTel.MicrocodeRevValid ? B : "Unavailable", NULL, FALSE, TRUE, FALSE);
   ClassicRow (217, "Secure Boot", EFI_ERROR (Status) || Size != 1 || Secure > 1 ? "Unavailable" :
               (Secure ? "Enabled" : "Disabled"), NULL, FALSE, TRUE, FALSE);
-  if (gStoresLiveLoaded) {
-    ClassicRow (239, "UEFI Boot", gSession.SetupOriginal[0xDB] ? "Enabled" : "Disabled", NULL, FALSE, TRUE, FALSE);
-    ClassicRow (261, "CSM Support", gSession.SetupOriginal[0x54] ? "Enabled" : "Disabled", NULL, FALSE, TRUE, FALSE);
-    ClassicRow (283, "Legacy Option ROMs", gSession.SetupOriginal[0x25C] ? "Enabled" : "Disabled", NULL, FALSE, TRUE, FALSE);
-  }
-  ClassicRow (327, "Firmware Versions and PCIe Resources", "F2", NULL, FALSE, FALSE, TRUE);
-  ClassicRow (349, "Setup Form Browser", "6", NULL, FALSE, FALSE, TRUE);
+  ClassicSettings ();
+  ClassicRow (415, "Firmware Versions and PCIe Resources", "F2", NULL, FALSE, FALSE, TRUE);
+  ClassicRow (437, "Setup Form Browser", "6", NULL, FALSE, FALSE, TRUE);
+  ClassicRow (459, "Boot Priorities and One-Time Boot", "F11", NULL, FALSE, FALSE, TRUE);
 }
 
 STATIC VOID
 ClassicFans (VOID)
 {
   CHAR8 B[64];
+  ClassicRow (502, "System Fan Control", "Enter", NULL, TRUE, FALSE, TRUE);
   for (INT32 I = 0; I < T5810_EC_TEMP_COUNT; I++) {
     T5810_EC_TEMP_SENSOR *S = &gTel.Temps[I];
     AsciiSPrint (B, sizeof (B), "%d.%d C", S->TempDeciC / 10, ABS (S->TempDeciC % 10));
@@ -194,7 +219,15 @@ ClassicPage (VOID)
   else ClassicSettings ();
   if (gModCfg.Watchdog.SafeModeActive) {
     ClassicText (72, 657, 925, "SAFE MODE    Custom settings suspended. Press F9 to review.", 0xFF7450);
+  } else if (gActiveTab == TAB_OC_POWER && IsUnlockedCpu ()) {
+    ClassicText (72,657,928,"B   Active-core turbo ratios     /     F9   DXE OC, ratio, power & voltage profiles",CLASSIC_GREY);
+  } else if (gActiveTab == TAB_MEMORY) {
+    ClassicText (72,657,928,gCaps.PreDxeRecoveryVerified ?
+      "Virtual timing preview only. No physical memory training is performed." :
+      "Memory training settings remain locked pending recovery verification.",CLASSIC_GREY);
+  } else if (gActiveTab == TAB_PCIE) {
+    ClassicText (72,657,928,"V   Slot details and NVMe    /    Right column shows detected links or saved values.",CLASSIC_GREY);
   }
-  if (gToastMsg[0]) ClassicText (72, 678, 924, gToastMsg, gToastColor);
+  if (gToastMsg[0] && gModal == MODAL_NONE) ClassicText (72, 678, 924, gToastMsg, gToastColor);
   ClassicText (686, 706, 934, T5810_OVMF_MOCK_BUILD ? "T5810    /    OVMF Preview" : "T5810    /    Read Only", 0x9D9090);
 }

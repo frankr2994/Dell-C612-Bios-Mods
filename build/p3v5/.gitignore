@@ -4,3 +4,4 @@
 /compile-*.txt
 /__pycache__/
 /GuiPkg/ClassicAssets.h
+/generated/

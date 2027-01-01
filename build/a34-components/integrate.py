@@ -11,8 +11,8 @@ import spec
 import verify
 
 BOARD = spec.BOARDS["t5810"]
-GUI = "56fc1069817716b98d427fdffe421adb2c4d9ee5da0368cb4b9bf6af871fab42"
-INIT = "34878eb44ef5ac9399e96f268eb618bc30d798e749ec0c60981bc65a34cb1d73"
+GUI = "6a6dc135bad0031838c0d8daeac92a28709e22dcb854ac54d2e06b793ded4c7f"
+INIT = "ecec5aeba49f4e35b00c5d72404e60bd478995c27d13cad16867d038d24ebbec"
 NVME = "81fcdcded2a988bd87f73b418e51e3fffdde303386330aae95ad26bf6bb88c89"
 
 
@@ -23,14 +23,14 @@ def inputs():
     verify.EXTRACT = root / "uefitool/UEFIExtract_NE_A76_win64/UEFIExtract.exe"
     stock = (root / "build/phase0-A34-v01/T5810-A34-System-BIOS.bin").read_bytes()
     require(digest(stock) == FACTORY, "A34 factory image required")
-    x64 = edk / "Build/T5810DxeP4V5/RELEASE_VS2022/X64"
+    x64 = edk / "Build/T5810DxeSetup35/RELEASE_VS2022/X64"
     init = (x64 / "DxePkg/T5810ModInitDxe/OUTPUT/T5810ModInitDxe.depex").read_bytes()
     nvme = (x64 / "NvmeUpstream/NvmExpressDxe/OUTPUT/T5810NvmExpressDxe.depex").read_bytes()
     require(init == spec.MODINIT_DEPEX and nvme == b"\x02" + BOARD.policy.bytes_le + b"\x08", "DEPEX")
     files = [
         ("T5810Gui", "5810D303-C612-4A34-8B2E-202612190003", HERE.parent / "p3v5", GUI, b""),
-        ("T5810ModInitDxe", "5810D4E0-C612-4A34-B401-202612190001", root / "build/p4v5", INIT, init),
-        ("T5810NvmExpressDxe", "5810D505-C612-4A34-A501-202612200001", root / "build/p4v5", NVME, nvme),
+        ("T5810ModInitDxe", "5810D4E0-C612-4A34-B401-202612190001", HERE.parent / "p4v5", INIT, init),
+        ("T5810NvmExpressDxe", "5810D505-C612-4A34-A501-202612200001", HERE.parent / "p4v5", NVME, nvme),
     ]
     payloads = []
     for name, guid, folder, sha, dep in files:

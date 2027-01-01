@@ -97,10 +97,31 @@ ClassicClock (VOID)
 }
 
 STATIC VOID
+ClassicBrand (VOID)
+{
+  STATIC CONST CHAR8 Title[] = "Blasted Bios";
+  INT32 Width = 0;
+  for (UINTN I = 0; Title[I]; I++) Width += mMetrics20[Title[I]-32].Advance + 1;
+  INT32 X = (1024-Width)/2;
+  for (UINTN I = 0; Title[I]; I++) {
+    CONST CLASSIC_GLYPH *G = &mMetrics20[Title[I]-32];
+    CONST UINT8 *Mask = mGlyphs20 + G->Offset;
+    for (INT32 Row = 0; Row < G->H; Row++) {
+      UINT32 Light = Row < 7 ? 255 - Row * 7 : MIN (250, 178 + (Row-7)*9);
+      for (INT32 Col = 0; Col < G->W; Col++) {
+        ClassicPixel (X+G->Left+Col, Row+G->Top-1, Light * 0x010101U, *Mask++);
+      }
+    }
+    X += G->Advance + 1;
+  }
+}
+
+STATIC VOID
 ClassicFrame (UINTN Active)
 {
   STATIC CONST INT32 Bars[] = {69,173,277,381,485,589,693};
   ClassicBlit (0, 0, 1024, 150, 1024, mHeader);
+  ClassicBrand ();
   ClassicBlit (0, 150, 64, 544, 64, mLeftEdge);
   // Submenu bullets are drawn for the current rows only.
   ClassicBlit (56, 332, 8, 10, 64, mLeftEdge + (158*64+56)*3);

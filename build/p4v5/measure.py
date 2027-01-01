@@ -5,11 +5,11 @@ import subprocess
 import tempfile
 from uuid import UUID
 from struct import unpack_from
+from prepare_nvme import EDK as edk
 
 here = Path(__file__).resolve().parent
-edk = here.parents[1] / "toolchain/edk2"
 tool = edk / "BaseTools/Bin/Win32/LzmaCompress.exe"
-x64 = edk / "Build/T5810DxeP4V5/RELEASE_VS2022/X64"
+x64 = edk / "Build/T5810DxeSetup35/RELEASE_VS2022/X64"
 policy = UUID("5810D505-C612-4A34-A501-202612200002").bytes_le
 candidate = UUID("5810D505-C612-4A34-A501-202612200001").bytes_le
 fault = UUID("5810D505-C612-4A34-A501-202612200003").bytes_le
@@ -50,7 +50,7 @@ def check():
     assert driver == bytes([2]) + policy + bytes([8])
     assert len(init) == 90 and init.endswith(bytes([3, 3, 3, 3, 8])) and policy not in init
     total = compressed = used = 0
-    for path, dep in [(here.parent / "p3v4/T5810Gui.efi", b""),
+    for path, dep in [(here.parent / "p3v5/T5810Gui.efi", b""),
                       (here / "T5810ModInitDxe.efi", init),
                       (here / "T5810NvmExpressDxe.efi", driver)]:
         data = path.read_bytes()

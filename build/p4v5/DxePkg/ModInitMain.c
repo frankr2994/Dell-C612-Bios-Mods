@@ -24,7 +24,7 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <T5810DxeInternal.h>
 #if T5810_ALLOW_REAL_HW_APPLY
-#include "../../p3v4/RuntimeChecks.h"
+#include "../../p3v5/RuntimeChecks.h"
 #endif
 
 T5810_DXE_CTX  gDxeCtx;
@@ -125,11 +125,14 @@ T5810ModInitDxeEntry (
   CopyStatusStr (gDxeCtx.Status.GateReason, sizeof (gDxeCtx.Status.GateReason),
                  "Stage 5B: F2 only, real hardware and NVRAM writes locked");
   // Zero is the enum's Verified value. Skipped operations must report Locked.
-  gDxeCtx.Status.PowerLimitState = T5810_STATE_LOCKED;
-  gDxeCtx.Status.RingRatioState  = T5810_STATE_LOCKED;
-  gDxeCtx.Status.FivrState       = T5810_STATE_LOCKED;
-  gDxeCtx.Status.TbuV3State      = T5810_STATE_LOCKED;
-  gDxeCtx.Status.ReBarState      = T5810_STATE_LOCKED;
+  gDxeCtx.Status.CoreRatioState    = T5810_STATE_LOCKED;
+  gDxeCtx.Status.PowerLimitState   = T5810_STATE_LOCKED;
+  gDxeCtx.Status.CurrentLimitState = T5810_STATE_LOCKED;
+  gDxeCtx.Status.RingRatioState    = T5810_STATE_LOCKED;
+  gDxeCtx.Status.FivrState         = T5810_STATE_LOCKED;
+  gDxeCtx.Status.SvidVccinState    = T5810_STATE_LOCKED;
+  gDxeCtx.Status.TbuV3State        = T5810_STATE_LOCKED;
+  gDxeCtx.Status.ReBarState        = T5810_STATE_LOCKED;
   // Missing config initializes defaults in RAM. Fail closed on read/CRC errors.
   Status = T5810ModConfigLoad (&gDxeCtx.ModConfig, NULL);
   if (EFI_ERROR (Status)) {
@@ -171,6 +174,34 @@ T5810NotifyBootHealthy (
 STATIC
 VOID
 EFIAPI
+OnEndOfDxe (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  (VOID)Event;
+  (VOID)Context;
+
+  if (!gDxeCtx.Status.ApplyCustomActions || !gDxeCtx.Status.CanApplyHardware ||
+      gDxeCtx.ModConfig.Watchdog.SafeModeActive != 0U)
+  {
+    return;
+  }
+
+  // Re-apply pre-lock OC MSRs after PpmInitialize has dispatched (before ExitPmAuth locks them),
+  // finalize any deferred pre-PciBus ReBAR S3 bus numbers, and refresh the IA32 NVS S3 thunk.
+  gDxeCtx.EndOfDxePass = TRUE;
+  T5810OcEngineApply (&gDxeCtx);
+  T5810ReBarFinalizeS3AtEndOfDxe (&gDxeCtx);
+  T5810S3FinalizeMsrThunk (&gDxeCtx);
+  gDxeCtx.EndOfDxePass            = FALSE;
+  gDxeCtx.Status.EndOfDxeReapplied = TRUE;
+  T5810PublishStatus (&gDxeCtx);
+}
+
+STATIC
+VOID
+EFIAPI
 OnReadyToBoot (
   IN EFI_EVENT  Event,
   IN VOID       *Context
@@ -178,6 +209,9 @@ OnReadyToBoot (
 {
   (VOID)Event;
   (VOID)Context;
+
+  // Unhook ConInEx before OS bootloaders execute.
+  T5810HotkeyUnhookConIn ();
 
   // Healthy boot reached ReadyToBoot: clear BootAttemptCount = 0.
   // SafeModeActive (if set) remains latched until user explicitly clears it.
@@ -252,11 +286,14 @@ T5810ModInitDxeEntry (
   gDxeCtx.Status.RealHwApplyAllowed = FALSE;
  #endif
 
-  gDxeCtx.Status.PowerLimitState = T5810_STATE_UNKNOWN;
-  gDxeCtx.Status.RingRatioState  = T5810_STATE_UNKNOWN;
-  gDxeCtx.Status.FivrState       = T5810_STATE_UNKNOWN;
-  gDxeCtx.Status.TbuV3State      = T5810_STATE_UNKNOWN;
-  gDxeCtx.Status.ReBarState      = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.CoreRatioState    = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.PowerLimitState   = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.CurrentLimitState = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.RingRatioState    = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.FivrState         = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.SvidVccinState    = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.TbuV3State        = T5810_STATE_UNKNOWN;
+  gDxeCtx.Status.ReBarState        = T5810_STATE_UNKNOWN;
 
   // 1. Hardware capability detection (read-only, #GP-guarded).
   T5810HwInitAndDetect (&gDxeCtx.Caps, &gDxeCtx.Status.MicrocodeRev);
@@ -332,12 +369,15 @@ T5810ModInitDxeEntry (
     TbuPrepare (&gDxeCtx, FALSE);
 #endif
     // Safe Mode triggered or already latched: skip ALL OC/FIVR/ReBAR/F2 hooks -> 100% stock boot!
-    gDxeCtx.Status.SafeModeBypassed = TRUE;
-    gDxeCtx.Status.PowerLimitState  = T5810_STATE_LOCKED;
-    gDxeCtx.Status.RingRatioState   = T5810_STATE_LOCKED;
-    gDxeCtx.Status.FivrState        = T5810_STATE_LOCKED;
-    gDxeCtx.Status.TbuV3State       = T5810_STATE_LOCKED;
-    gDxeCtx.Status.ReBarState       = T5810_STATE_LOCKED;
+    gDxeCtx.Status.SafeModeBypassed  = TRUE;
+    gDxeCtx.Status.CoreRatioState    = T5810_STATE_LOCKED;
+    gDxeCtx.Status.PowerLimitState   = T5810_STATE_LOCKED;
+    gDxeCtx.Status.CurrentLimitState = T5810_STATE_LOCKED;
+    gDxeCtx.Status.RingRatioState    = T5810_STATE_LOCKED;
+    gDxeCtx.Status.FivrState         = T5810_STATE_LOCKED;
+    gDxeCtx.Status.SvidVccinState    = T5810_STATE_LOCKED;
+    gDxeCtx.Status.TbuV3State        = T5810_STATE_LOCKED;
+    gDxeCtx.Status.ReBarState        = T5810_STATE_LOCKED;
     CopyStatusStr (gDxeCtx.Status.ReBarReason, sizeof (gDxeCtx.Status.ReBarReason), "Bypassed: SafeModeActive == 1");
     CopyStatusStr (gDxeCtx.Status.HotkeyReason, sizeof (gDxeCtx.Status.HotkeyReason), "Bypassed: SafeModeActive == 1 (stock AMITSE F2 preserved)");
     T5810ReleaseGpHandler ();
@@ -393,6 +433,26 @@ T5810ModInitDxeEntry (
 
   // 9. Finalize IA32 < 4 GiB NVS MSR replay thunk into S3 Boot Script (if any MSRs queued).
   T5810S3FinalizeMsrThunk (&gDxeCtx);
+
+  // 9b. Register EndOfDxe callback (runs after PpmInitialize & PciBus, before ExitPmAuth lock)
+  //     to re-apply any clobbered OC MSRs and finalize deferred ReBAR S3 records.
+  {
+    STATIC CONST EFI_GUID  EndOfDxeGuid = {
+      0x02CE967A, 0xDD7E, 0x4FFC, { 0x9E, 0xE7, 0x81, 0x0C, 0xF0, 0x47, 0x08, 0x80 }
+    };
+    EFI_EVENT  EndOfDxeEvent = NULL;
+    if (!EFI_ERROR (gBS->CreateEventEx (
+                           EVT_NOTIFY_SIGNAL,
+                           TPL_CALLBACK,
+                           OnEndOfDxe,
+                           NULL,
+                           &EndOfDxeGuid,
+                           &EndOfDxeEvent
+                           )) && EndOfDxeEvent != NULL)
+    {
+      gDxeCtx.Status.EndOfDxeRegistered = TRUE;
+    }
+  }
 
   T5810ReleaseGpHandler ();
   // 10. Install zero-patch AMI_POST_MANAGER_PROTOCOL F2 hook with stock Setup fallback.

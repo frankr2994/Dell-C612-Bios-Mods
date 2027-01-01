@@ -15,7 +15,9 @@ The CPU experiments preserve all five CPU signatures, maintain the existing FFS 
 Use the original local workspace with the A34 factory region, F23f mod, EDK2 BaseTools, UEFIExtract and previously built p4v5 production binaries and dependencies. The [classic Setup build](../p3v5/README.md) requires the owner's local frame and font. Run the following commands from this Dell worktree. The application hash pins the reviewed production build. Recheck the reviewed binary and update the pin deliberately when the GUI changes.
 
 ```powershell
+python -B build/p4v5/compile.py real unlocked
 python -B build/p3v5/compile.py real
+python -B build/p4v5/measure.py
 python -B build/a34-components/microcode.py
 python -B build/a34-components/integrate.py
 python -B build/a34-components/test_components.py -v
@@ -24,6 +26,8 @@ python -B build/a34-components/test_components.py -v
 The component tests reject altered inputs, unknown targets, overflow, changed FIT entries, corruption in CPU payloads or surrounding regions and changes outside the permitted DXE area. These are offline byte and parser checks. They cannot prove firmware dispatch, recoverability, CPU behavior or S3 resume.
 
 ## Hardware checkpoint
+
+For an E5-1650 v3, [bench.py](bench.py) also reviews six active-core limits, OC lock, the CPU ratio capability, Turbo, power limits and saved A34 policy. Use `py -3.13 -B build/a34-components/bench.py <capture-folder> --preview-ratios 39` to calculate a hypothetical synced table from a verified v4 capture. Six non-increasing numbers select independent 1C through 6C limits. The preview requires consistent values on all 12 threads and checks the original A34 baseline. A faulted optional MSR leaves the ordinary PCIe summary available. Run `py -3.13 -B build/a34-components/test_bench.py -v` for the synthetic checks. See [measurement notes](../../docs/e5-1650-v3-benchmark.md).
 
 The December 24 v3 capture recorded 12 threads and zero guarded samples. Keep its verified variable backups. Use the [read-only v4 collector](../c612-p1v4/README.md) for the missing MSR and platform evidence. A preboot capture alone does not establish firmware recovery or validate sleep and resume.
 

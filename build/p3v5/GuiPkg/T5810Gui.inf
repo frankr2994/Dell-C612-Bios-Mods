@@ -13,6 +13,10 @@
   GopDraw.c
   Telemetry.c
   UsbCapture.h
+  UsbProfiles.h
+  BootMenu.h
+  BenchRatios.h
+  PreviewRecovery.h
   GuiApp.c
 
 [Sources.X64]

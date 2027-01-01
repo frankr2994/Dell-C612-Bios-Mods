@@ -1,5 +1,5 @@
 """Compile offline write-locked DXE, NVMe driver, mock regression targets + OVMF harness & report LZMA footprint."""
-from prepare_nvme import prepare
+from prepare_nvme import EDK, prepare
 import hashlib
 import lzma
 import os
@@ -15,9 +15,10 @@ if not __debug__:
 here = Path(__file__).resolve().parent
 os.chdir(here)
 
+subprocess.run([sys.executable, "-B", str(here.parent / "p3v5/board_fields.py")], check=True)
 prepare()
 MODES = ["real", "v4", "v3", "unlocked"]
-LZMA_EXE = here.parents[1] / "toolchain/edk2/BaseTools/Bin/Win32/LzmaCompress.exe"
+LZMA_EXE = EDK / "BaseTools/Bin/Win32/LzmaCompress.exe"
 
 
 def measure_lzma(efi_path: Path) -> tuple[int, int]:
@@ -55,7 +56,7 @@ for mode in sys.argv[1:] or MODES + list(EXTRA):
         )
     assert "- Done -" in log.read_text(errors="ignore"), f"EDK2 build did not complete for {mode}"
 
-    out_dir = here.parents[1] / f"toolchain/edk2/Build/T5810DxeP4V5/RELEASE_VS2022/X64"
+    out_dir = EDK / "Build/T5810DxeSetup35/RELEASE_VS2022/X64"
     exe = out_dir / "T5810ModInitDxe.efi"
     if idx in (0, 3) and not tbu:
         nv = out_dir / "T5810NvmExpressDxe.efi"

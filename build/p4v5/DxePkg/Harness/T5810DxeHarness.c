@@ -110,6 +110,8 @@ typedef struct {
   UINT32                TotalWrites;
   UINT32                InfoCount;
   UINT32                MemWriteCount;
+  UINT64                MemWriteAddrs[8];
+  UINT32                MemWriteVals[8];
   UINT32                PciWriteCount;
   UINT32                DispatchCount;
   UINT32                Dispatch2Count;
@@ -141,8 +143,25 @@ MockS3Write (
       mS3Rec.InfoCount++;
       break;
     case EFI_BOOT_SCRIPT_MEM_WRITE_OPCODE:
+    {
+      UINTN   Width;
+      UINT64  Addr;
+      UINTN   Count;
+      UINT32  *ValPtr;
+
+      Width  = VA_ARG (Args, UINTN);
+      Addr   = VA_ARG (Args, UINT64);
+      Count  = VA_ARG (Args, UINTN);
+      ValPtr = VA_ARG (Args, UINT32 *);
+      (VOID)Width;
+      (VOID)Count;
+      if (mS3Rec.MemWriteCount < 8U) {
+        mS3Rec.MemWriteAddrs[mS3Rec.MemWriteCount] = Addr;
+        mS3Rec.MemWriteVals[mS3Rec.MemWriteCount]  = (ValPtr != NULL) ? *ValPtr : 0U;
+      }
       mS3Rec.MemWriteCount++;
       break;
+    }
     case EFI_BOOT_SCRIPT_PCI_CONFIG_WRITE_OPCODE:
     {
       UINTN   Width;
@@ -696,6 +715,24 @@ DummyNotify (
 
 STATIC
 VOID
+SignalEndOfDxeEvent (
+  VOID
+  )
+{
+  STATIC CONST EFI_GUID  EndOfDxeGuid = {
+    0x02CE967A, 0xDD7E, 0x4FFC, { 0x9E, 0xE7, 0x81, 0x0C, 0xF0, 0x47, 0x08, 0x80 }
+  };
+  EFI_EVENT  Evt;
+
+  Evt = NULL;
+  if (!EFI_ERROR (gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, DummyNotify, NULL, &EndOfDxeGuid, &Evt))) {
+    gBS->SignalEvent (Evt);
+    gBS->CloseEvent (Evt);
+  }
+}
+
+STATIC
+VOID
 SignalReadyToBootEvent (
   VOID
   )
@@ -1012,20 +1049,23 @@ T5810DxeHarnessEntry (
     T5810ModConfigInitDefaults (&Cfg);
     Cfg.ActiveSettings.Pl1Watts            = 200U;
     Cfg.ActiveSettings.Pl2Watts            = 240U;
+    Cfg.ActiveSettings.CurrentLimitRaw     = 0x0780U; // 240.0 A (MSR 0x601)
+    Cfg.ActiveSettings.CoreMaxOcRatio      = 44U;     // 4.4 GHz across all active cores
     Cfg.ActiveSettings.ClrMinRatio         = 16U;
     Cfg.ActiveSettings.ClrMaxOcRatio       = 36U;
-    Cfg.ActiveSettings.CoreOffsetMv        = -50;
-    Cfg.ActiveSettings.CoreVoltOverrideMv  = 1225U;
-    Cfg.ActiveSettings.ClrOffsetMv         = -25;
-    Cfg.ActiveSettings.UncoreOffsetMv      = -20;
-    Cfg.ActiveSettings.VccuOffsetMv        = 10;
+    Cfg.ActiveSettings.SvidVccinOverrideMv = 1900U;   // 1.900 V VCCIN (MSR 0x150 Cmd 0x13)
+    Cfg.ActiveSettings.CoreVoltOverrideMv  = 1450U;
+    Cfg.ActiveSettings.ClrVoltOverrideMv   = 1301U;
+    Cfg.ActiveSettings.ClrOffsetMv         = -200;
+    Cfg.ActiveSettings.UncoreOffsetMv      = -1000;
+    Cfg.ActiveSettings.VccuOffsetMv        = 999;
     Cfg.ActiveSettings.ReBarEnabled        = 1U;
     Cfg.ActiveSettings.ReBarTargetSizeCode = 0U; // Auto/Max -> 16G (code 14)
     WriteModConfigRaw (&Cfg);
   } else if (AsciiStrCmp (Scenario, "unlocked-clamp") == 0) {
     SeedSetupStores (1U);
     T5810ModConfigInitDefaults (&Cfg);
-    Cfg.ActiveSettings.CoreOffsetMv = -200; // Exceeds hard [-150, +150] clamp
+    Cfg.ActiveSettings.CoreOffsetMv = -1001; // Cannot fit in the signed mailbox field.
     WriteModConfigRaw (&Cfg);
   } else if (AsciiStrCmp (Scenario, "rebar-locked") == 0) {
     InstallMockReBarGpu ();
@@ -1228,26 +1268,28 @@ T5810DxeHarnessEntry (
              "5c_native", "Native gates compiled, wrong platform denied");
       Check (!DxeStat->HwWriteCount && !DxeStat->NvramWriteCount && !mS3Rec.TotalWrites,
              "5c_vm", "Native EFI did not apply on Q35");
-      P.CoreOffsetMv = -150;
-      P.ClrOffsetMv = 150;
-      P.CoreVoltOverrideMv = 1350;
-      P.ClrVoltOverrideMv = 1300;
+      P.CoreOffsetMv = T5810_MIN_FIVR_OFFSET_MV;
+      P.ClrOffsetMv = T5810_MAX_FIVR_OFFSET_MV;
+      P.CoreVoltOverrideMv = T5810_MAX_CORE_OVERRIDE_MV;
+      P.ClrVoltOverrideMv = T5810_MAX_CLR_OVERRIDE_MV;
       P.Pl1Watts = 250;
       P.Pl2Watts = 300;
       P.CurrentLimitRaw = T5810_MAX_CURRENT_RAW_XEON;
       Check (!EFI_ERROR (T5810ModConfigValidateProfile (&P, &Caps, NULL)),
              "5c_bounds", "Exact clamp boundaries accepted");
 #define REJECT(Field, Bad) { T5810_OC_PROFILE Copy = P; Copy.Field = Bad;   Check (EFI_ERROR (T5810ModConfigValidateProfile (&Copy, &Caps, NULL)), "reject_" #Field, "Out of bounds"); }
-      REJECT (CoreOffsetMv, -151);
-      REJECT (ClrOffsetMv, 151);
-      REJECT (UncoreOffsetMv, -151);
-      REJECT (VccuOffsetMv, 151);
-      REJECT (CoreVoltOverrideMv, 1351);
-      REJECT (ClrVoltOverrideMv, 1301);
+      REJECT (CoreOffsetMv, -1001);
+      REJECT (ClrOffsetMv, 1000);
+      REJECT (UncoreOffsetMv, -1001);
+      REJECT (VccuOffsetMv, 1000);
+      REJECT (CoreVoltOverrideMv, 4000);
+      REJECT (ClrVoltOverrideMv, 4000);
       REJECT (Pl1Watts, 251);
       REJECT (Pl2Watts, 301);
       REJECT (CurrentLimitRaw, 0x800);
+      REJECT (CoreMaxOcRatio, 81);
       REJECT (ClrMaxOcRatio, 43);
+      REJECT (SvidVccinOverrideMv, 4000);
 #undef REJECT
     } else if (AsciiStrCmp (Scenario, "real") == 0) {
       UINTN             VarSz = sizeof (T5810_DXE_STATUS);
@@ -1270,6 +1312,9 @@ T5810DxeHarnessEntry (
       Check (DxeStat->RingRatioState == T5810_STATE_VERIFIED, "v4_ring_verified", "MSR 0x620 Min=14x verified");
       Check (DxeStat->TbuV3State == T5810_STATE_UNSUPPORTED, "v4_tbu_gated_off", "Haswell v3 TBU inactive on Broadwell v4");
       Check (mS3Rec.InfoCount == 1U && mS3Rec.MemWriteCount == 2U, "v4_s3_info_mem", "S3 INFO + 2x PCU MEM_WRITE recorded");
+      Check (mS3Rec.MemWriteAddrs[0] == 0xDFFF00E8ULL && mS3Rec.MemWriteAddrs[1] == 0xDFFF00ECULL &&
+             DxeStat->RaplMirrorAddr == 0xDFFF00E8ULL,
+             "v4_s3_rapl_mmio_addr", "S3 PCU RAPL MMIO targets real A34 0xDFFF00E8/EC (not 0x8FF0F0E8)");
       Check (mS3Rec.DispatchCount == 1U && mS3Rec.Dispatch2Count == 0U, "v4_s3_ia32_only", "IA32 DISPATCH(0x08)=1, DISPATCH_2(0x09)=0");
       Check (DxeStat->S3.Ia32ThunkAddress > 0ULL && DxeStat->S3.Ia32ThunkAddress < 0x100000000ULL,
              "v4_s3_thunk_below_4g", "IA32 NVS replay thunk allocated < 4 GiB");
@@ -1309,22 +1354,75 @@ T5810DxeHarnessEntry (
       Check (DxeStat->CpuArchetype == T5810_CPU_UNLOCKED_V3, "unl_archetype", "Detected unlocked-v3 (OC_BINS=7)");
       Check (DxeStat->ProfileValid, "unl_profile_valid", "Full unlocked OC+FIVR+ReBAR profile accepted");
       Check (DxeStat->PowerLimitState == T5810_STATE_VERIFIED, "unl_pl_verified", "MSR 0x610 PL1=200W PL2=240W verified");
+      Check (mS3Rec.MemWriteAddrs[0] == 0xDFFF00E8ULL && mS3Rec.MemWriteAddrs[1] == 0xDFFF00ECULL &&
+             DxeStat->RaplMirrorAddr == 0xDFFF00E8ULL,
+             "unl_s3_rapl_mmio_addr", "S3 PCU RAPL MMIO targets 0xDFFF00E8/EC (not 0x8FF0F0E8)");
+      Check (DxeStat->CoreRatioState == T5810_STATE_VERIFIED &&
+             DxeStat->Msr1ADAfter == 0x00002C2C2C2C2C2CULL,
+             "unl_core_ratios_verified", "Generic unlocked MSR 0x1AD programmed 44x across all 6 active cores");
+      Check (DxeStat->CurrentLimitState == T5810_STATE_VERIFIED &&
+             (DxeStat->Msr601After & 0x1FFFULL) == 0x0780ULL &&
+             (DxeStat->Msr601After >> 32) == 0x00101414ULL,
+             "unl_current_limit_verified", "MSR 0x601 VR_CURRENT_CONFIG set to 240.0A preserving upper bits");
       Check (DxeStat->RingRatioState == T5810_STATE_VERIFIED, "unl_ring_verified", "MSR 0x620 Min=16x Max=36x verified");
+      Check (DxeStat->SvidVccinState == T5810_STATE_VERIFIED &&
+             DxeStat->SvidVccinReadbackMv >= 1898U && DxeStat->SvidVccinReadbackMv <= 1902U,
+             "unl_svid_vccin_verified", "MSR 0x150 Cmd 0x13/0x12 SVID VCCIN 1900mV verified");
       Check (DxeStat->FivrState == T5810_STATE_VERIFIED &&
              DxeStat->FivrDomains[0].Verified == 1U && DxeStat->FivrDomains[3].Verified == 1U &&
-             DxeStat->FivrDomains[0].ReadbackOverrideMv >= 1223U && DxeStat->FivrDomains[0].ReadbackOverrideMv <= 1227U,
-             "unl_fivr_4dom_verified", "All 4 FIVR domains + 1225mV Core override readback verified");
+             DxeStat->FivrDomains[0].ReadbackOverrideMv == 1450U &&
+             DxeStat->FivrDomains[0].ReadbackRatio == 44U &&
+             DxeStat->FivrDomains[1].ReadbackOverrideMv == 1301U &&
+             DxeStat->FivrDomains[1].ReadbackOffsetMv == -200 &&
+             DxeStat->FivrDomains[1].ReadbackRatio == 36U &&
+             DxeStat->FivrDomains[2].ReadbackOffsetMv == -1000 &&
+             DxeStat->FivrDomains[2].ReadbackRatio == 0U &&
+             DxeStat->FivrDomains[3].ReadbackOffsetMv == 999 &&
+             DxeStat->FivrDomains[3].ReadbackRatio == 0U,
+             "unl_fivr_4dom_verified", "4-domain FIVR voltages + Core(44x)/Ring(36x) ratio bits verified");
+      {
+        T5810_OC_PROFILE Test;
+        T5810_HW_CAPS    NoRebarCaps;
+        ZeroMem (&Test, sizeof (Test));
+        ZeroMem (&NoRebarCaps, sizeof (NoRebarCaps));
+        NoRebarCaps.CpuSignature        = T5810_CPUID_HASWELL_EP_V3;
+        NoRebarCaps.IsXeonSku           = TRUE;
+        NoRebarCaps.MsrFlexRatioValid   = TRUE;
+        NoRebarCaps.MsrFlexRatio        = (7ULL << 17);
+        NoRebarCaps.ReBarDeviceDetected = FALSE;
+        Test.CoreMaxOcRatio             = 44U;
+        Test.ReBarEnabled               = 1U;
+        Check (!EFI_ERROR (T5810ModConfigValidateProfile (&Test, &NoRebarCaps, NULL)),
+               "rebar_decoupled_from_oc", "Pre-enumeration ReBAR absence does not reject CPU OC");
+        ZeroMem (&Test, sizeof (Test));
+        Test.CoreVoltOverrideMv = 3999;
+        Check (!EFI_ERROR (T5810ModConfigValidateProfile (&Test, NULL, NULL)), "target_fit", "Largest whole mV field round-trips");
+        Test.CoreVoltOverrideMv = 4000;
+        Check (EFI_ERROR (T5810ModConfigValidateProfile (&Test, NULL, NULL)), "target_overflow", "Reject target overflow");
+        Test.CoreVoltOverrideMv = 0;
+        Test.SvidVccinOverrideMv = 4000;
+        Check (EFI_ERROR (T5810ModConfigValidateProfile (&Test, NULL, NULL)), "vccin_overflow", "Reject SVID VCCIN overflow");
+        Test.SvidVccinOverrideMv = 0;
+        Test.ClrOffsetMv = 1000;
+        Check (EFI_ERROR (T5810ModConfigValidateProfile (&Test, NULL, NULL)), "offset_overflow", "Reject offset sign wrap");
+      }
       Check (DxeStat->TbuV3State == T5810_STATE_UNSUPPORTED, "unl_tbu_inactive", "Locked-v3 TBU inactive on unlocked CPU");
       Check (DxeStat->ReBarState == T5810_STATE_VERIFIED && DxeStat->ReBarDevs[0].NewSizeCode == 14U,
              "unl_rebar_16g", "Pre-PciBus ReBAR Auto resized GPU BAR 8->14 (16 GiB)");
       Check (mS3Rec.MemWriteCount == 2U && mS3Rec.PciWriteCount == 1U &&
-             mS3Rec.DispatchCount == 1U && mS3Rec.Dispatch2Count == 0U,
-             "unl_s3_complete", "S3 recorded MEM(2) + PCI(1) + IA32_DISPATCH(1), DISPATCH_2(0)");
+             mS3Rec.DispatchCount == 1U && mS3Rec.Dispatch2Count == 0U &&
+             DxeStat->S3.Ia32MsrRecordCount == 10U,
+             "unl_s3_complete", "S3 recorded MEM(2) + PCI(1) + IA32_DISPATCH(1) with 10 MSRs, DISPATCH_2(0)");
+      SignalEndOfDxeEvent ();
+      Check (DxeStat->EndOfDxeRegistered && DxeStat->EndOfDxeReapplied &&
+             mS3Rec.DispatchCount == 1U && mS3Rec.MemWriteCount == 2U &&
+             DxeStat->S3.Ia32MsrRecordCount == 10U,
+             "unl_end_of_dxe_reapply", "EndOfDxe re-applied cleanly and refreshed S3 thunk in-place without dupes");
       SignalReadyToBootEvent ();
       Check (DxeStat->ReadyToBootCleared && DxeStat->BootAttemptCount == 0U,
              "unl_ready_to_boot_clear", "ReadyToBoot cleared BootAttemptCount=0");
     } else if (AsciiStrCmp (Scenario, "unlocked-clamp") == 0) {
-      Check (!DxeStat->ProfileValid, "unl_clamp_rejected", "CoreOffsetMv=-200 rejected by hard +/-150mV clamp");
+      Check (!DxeStat->ProfileValid, "unl_clamp_rejected", "Reject unencodable offset before writes");
       Check (DxeStat->HwWriteCount == 0U, "unl_clamp_zero_hw", "Zero MSR/PCI writes performed");
       SignalReadyToBootEvent ();
     } else if (AsciiStrCmp (Scenario, "rebar-locked") == 0) {
@@ -1348,17 +1446,49 @@ T5810DxeHarnessEntry (
       Check (mS3Rec.PciWriteCount == 1U, "rebar_auto_s3", "S3 PCI_CONFIG_WRITE recorded for 16G");
       SignalReadyToBootEvent ();
     } else if (AsciiStrCmp (Scenario, "f2-gui") == 0) {
-      VOID  *Marker = NULL;
+      VOID          *Marker = NULL;
+      EFI_KEY_DATA  EarlyKd;
+      EFI_STATUS    EarlySt;
 
       Check (DxeStat->HotkeyHookInstalled, "f2_hook_installed", "AMI_POST_MANAGER_PROTOCOL vtable[0] hooked");
+      Check (mMockConInEx.ReadKeyStrokeEx != MockConInReadKeyStrokeEx,
+             "f2_early_conin_hooked", "ConInEx->ReadKeyStrokeEx hooked early before MainSetupLoop");
+      // Verify early-POST timer poll intercepts plain F2 before MainSetupLoop is entered.
+      ResetKeyQueue ();
+      QueueKey (SCAN_F2, 0, EFI_SHIFT_STATE_VALID);
+      ZeroMem (&EarlyKd, sizeof (EarlyKd));
+      EarlySt = mMockConInEx.ReadKeyStrokeEx (&mMockConInEx, &EarlyKd);
+      Check (EarlySt == EFI_NOT_READY && DxeStat->F2InterceptCount == 1U && DxeStat->CustomGuiLaunchCount == 1U,
+             "f2_early_post_launch", "Early POST ConInEx poll intercepted F2 and launched GUI");
+      // Clear StubGui's one-shot marker protocol so the second launch tests MainSetupLoop entry
+      // rather than triggering StubGui's Stage 5B EFI_ABORTED fixture.
+      {
+        EFI_HANDLE  *MHandles = NULL;
+        UINTN       MCount    = 0;
+        if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &mStubGuiRanGuid, NULL, &MCount, &MHandles)) &&
+            MHandles != NULL)
+        {
+          UINTN  Mi;
+          for (Mi = 0; Mi < MCount; Mi++) {
+            VOID  *MProto = NULL;
+            if (!EFI_ERROR (gBS->HandleProtocol (MHandles[Mi], &mStubGuiRanGuid, &MProto))) {
+              gBS->UninstallProtocolInterface (MHandles[Mi], &mStubGuiRanGuid, MProto);
+            }
+          }
+          FreePool (MHandles);
+        }
+      }
+      // Verify MainSetupLoop entry also intercepts plain F2 and restores ConInEx on exit.
       ResetKeyQueue ();
       QueueKey (SCAN_F2, 0, EFI_SHIFT_STATE_VALID);
       mMockPostMgr.MainSetupLoop ();
-      Check (DxeStat->F2InterceptCount == 1U, "f2_intercepted", "Plain F2 intercepted");
-      Check (DxeStat->CustomGuiLaunchCount == 1U, "f2_gui_launched", "T5810StubGui launched via LoadImage+StartImage");
+      Check (DxeStat->F2InterceptCount == 2U, "f2_intercepted", "Plain F2 intercepted inside MainSetupLoop");
+      Check (DxeStat->CustomGuiLaunchCount == 2U, "f2_gui_launched", "T5810StubGui launched via LoadImage+StartImage");
       Check (!EFI_ERROR (gBS->LocateProtocol (&mStubGuiRanGuid, NULL, &Marker)),
              "f2_stub_gui_executed", "T5810StubGui ran and installed marker protocol");
       Check (!mStubAmiTseEntered, "f2_not_double_entered", "Plain F2 consumed; stock AMITSE not entered");
+      Check (mMockConInEx.ReadKeyStrokeEx == MockConInReadKeyStrokeEx,
+             "f2_conin_restored", "ConInEx->ReadKeyStrokeEx cleanly restored after MainSetupLoop exit");
       Check (DxeStat->ReadyToBootCleared && DxeStat->BootAttemptCount == 0U,
              "f2_cleared_watchdog", "Clean Setup launch cleared watchdog BootAttemptCount=0");
     } else if (AsciiStrCmp (Scenario, "f2-fallback") == 0) {

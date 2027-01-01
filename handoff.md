@@ -1,5 +1,50 @@
 # Dell Precision T5810 firmware project handoff
 
+## 2027-01-01 · Generic unlocked-CPU overclocking & board reliability fixes
+
+Removed CPU-model and 6-core hardcoding from the Setup 3.5 GUI and implemented generic unlocked Haswell-EP (`0x306F2`) / Broadwell-EP (`0x406F1`) overclocking and A34 hardware safety fixes across `p3v5`, `p4v5`, and `a34-components` while keeping the 240-byte `0x0202` `T5810ModConfig` ABI and write-locked production defaults (`ACTIVE=0`, `F2_HOOK=0`):
+
+- **Generic unlocked OC (`p4v5` + `p3v5`):** `OcEngine.c` now applies `CoreMaxOcRatio` dynamically across detected active cores (`MSR 0x35[31:16]`) via `MSR 0x1AD`/`0x1AE`/`0x1AF` + PCU semaphore (`0x1AF[63]` on Haswell-EP, `0x1AC[63]` on Broadwell-EP), `CurrentLimitRaw` (`MSR 0x601`), and `SvidVccinOverrideMv` (`MSR 0x150` Cmd `0x12/0x13`), all under the 2-failure Safe Mode watchdog and S3 IA32 replay (table bumped to 32 entries). FIVR Cmd `0x11` now preserves/synchronizes bits `[7:0]` (`MaxOcRatio`) on Core (`0`) and Ring (`2`). `BenchRatios.h` and F9 profile controls work generically for any unlocked CPU core count without `E5-1650 v3` string or 6-core checks.
+- **A34 hardware fixes:** Replaced hardcoded `0x8FF0F0E8/EC` S3 RAPL MMIO writes with dynamic Grantley `CpuCsrAccess` + ACPI `MCFG`/`MSR 0x300` resolution (`0xDFFF00E8/EC` on T5810 A34) plus live MMIO mirror sync in active builds. Replaced `CpuArch->RegisterInterruptHandler` `#GP` hooks in both `p4v5/HwOps.c` and `p3v5/Telemetry.c` with a private temporary-IDT `#GP` guard (preserving `wrmsr=0, rdmsr=1` in `T5810Gui.efi` `.text`). Added an `EndOfDxe` re-apply callback to beat `PpmInitialize` dispatch order and refresh the IA32 NVS S3 thunk in-place. Decoupled pre-enumeration ReBAR absence from blocking CPU OC, fixed non-monotonic PCIe ExtCap walks + unenumerated root-port ReBAR probing with `EndOfDxe` bus fixup, hooked `ConInEx->ReadKeyStrokeEx` early for A34 POST polling with `ReadyToBoot` cleanup, filtered `raw=0` EC temperature reads, restored GOP mode in `FbFree()`, added F10 `[R]` warm reboot, fixed `RuntimeChecks.h` include path, and wired `ACTIVE`/`F2_HOOK` DSC build flags (default `0`).
+- **Verification:** `p4v5` passed all 44 OVMF boots (0 failures, 0 ASSERTs); `p3v5` passed 74/74 checks (`run.py`), 4/4 (`test_1650.py`), and 3/3 (`test_recovery.py`); `ACTIVE=1` and `F2_HOOK=1` targets compiled cleanly; 13-volume audit, `test_components.py` (5/5), and `test_bench.py` (6/6) passed.
+
+| Local write-locked output | SHA-256 |
+|---|---|
+| Setup 3.5 GUI (`T5810Gui.efi`, 1,205,760 B / 225,817 B LZMA) | `6a6dc135bad0031838c0d8daeac92a28709e22dcb854ac54d2e06b793ded4c7f` |
+| ModInit (`T5810ModInitDxe.efi`, 37,888 B / 9,051 B LZMA) | `ecec5aeba49f4e35b00c5d72404e60bd478995c27d13cad16867d038d24ebbec` |
+| NVMe (`T5810NvmExpressDxe.efi`, 34,304 B / 15,498 B LZMA) | `81fcdcded2a988bd87f73b418e51e3fffdde303386330aae95ad26bf6bb88c89` |
+| Stock-CPU offline region (`A34-Setup35-StockCPU-WriteLocked-OFFLINE.region`) | `8efb67e86cea607d1f856b83be3d565636248384888f2c52835cb85e37807bd0` |
+
+## 2027-01-01 · E5-1650 v3 turbo ratio ordering
+
+The [benchmark editor](build/p3v5/GuiPkg/BenchRatios.h) keeps the selected row and adjusts only conflicting neighbors while editing. Raising 6C to 48× lifts the lower ratios above it. A pre-existing 49× 1C limit survives. Lowering 3C to 47× also lowers any 4C through 6C limits above 47×. Enter stages the draft, Esc discards it and R returns it to Auto. The saved-table validator remains in place for imported data.
+
+The write-locked GUI is `f5e6760e98f0673dbc172b3b4647ea37c4f919ab331b4d05728fa91d94396f2a`. The local stock-CPU offline region is `7caf627d43a813f43318f09173dde951fb7f98e2a3341bb7db97ea8425ddfd70`. Both DXE binaries are unchanged. The 13-volume audit and five component tests passed. The previous local build is in `build/a34-components/out/pre-ratio-order-40f91744`. This remains a VM-only editor.
+
+## 2027-01-01 · Voltage entry and shared DXE validation
+
+The owner requested removal of project-imposed voltage limits. [Setup 3.5](build/p3v5/README.md#voltage-entry) and [ModInit](build/p4v5/README.md) now use the same generated ConfigLib. The original p2v2 package stays frozen. Native voltage fields keep the A34 IFR ranges and dependencies. F9 profile values must be representable in the OC mailbox. No additional voltage ceiling or implicit saturation is applied. The old software limits no longer apply to the active T5810 build. All voltage defaults remain Auto. Physical write, thermal, current, power and recovery policy did not change.
+
+The six E5-1650 v3 virtual boots cover direct millivolt entry and recall of 48× on all six active-core rows with a 1,450 mV core override. The driver passed 499 checks in 44 boots, including mock voltage readback. The 13-volume factory-region audit and five component tests passed. The prior GUI and factory region are preserved in `build/a34-components/out/pre-voltage-aa402aa2`. No owner image was built or flashed. Live ratio application and loaded voltage remain unverified.
+
+| Local write-locked output | SHA-256 |
+|---|---|
+| Setup 3.5 GUI | `40f917442107eda4e5d1ed1e105361ff08c9fea219fe19ea4220da0bdf15b18e` |
+| ModInit | `db9db8f964af6758355585c75032f7193b20372075ca76a2222f0faaf69f2022` |
+| Stock-CPU offline region | `ea671c60583d3b9ad341fe271e63d1d80bd00760c84c1096ff62121b4500b15d` |
+
+## 2027-01-01 · Historical E5-1650 v3 benchmark recovered
+
+The owner's March 2022 SCEWIN and XTU run reported 4.8 GHz average turbo and a 92.9% CPU score. The owner confirmed an all-core configuration at a 1.45 V core setting. Actual load voltage, sustained effective clocks and the complete XTU profile remain unknown. The [benchmark record](docs/e5-1650-v3-benchmark.md) separates the historical subtests from the December 2026 saved A34 limits. Preserve runtime XTU control during reproduction. The read-only analyzer distinguishes saved power requests from MSR 0x610 readings.
+
+## 2027-01-01 · E5-1650 v3 short benchmark preview
+
+[Open the six-core VM](build/p3v5/Preview-1650.cmd) and press **B**. The session can stage one synchronized ratio or six limits by active core count. **F10 → T** queues a single virtual session. Both the physical GUI and the offline region remain write-locked. Preserve stock early microcode and the original FIT. Do not flash this build.
+
+The write-locked GUI SHA-256 is `aa402aa23d39291d110f5424e25be6354dde93b8c07106ec6b8dffc30921093d`. The [offline integration](build/a34-components/README.md) with the existing p4v5 pair passed all 13 volumes and five component tests. Its factory region SHA-256 is `1cbf34508da4836c8f220bc1b64295db8d040da7f20edf9f15ab29e28228cd27`. The previous local region and GUI have private backup copies in `build/a34-components/out/pre-1650-623001d7`. All 70 existing GUI checks, the four six-core preview boots, three recovery boots and five synthetic bench tests passed.
+
+The [bench record](docs/e5-1650-v3-benchmark.md) separates the December 24 saved settings from missing live evidence. Next is a complete stock A34 probe v4 capture. The [read-only analyzer](build/a34-components/bench.py) accepts an optional ratio preview. Physical unlocked core programming, loaded clocks, benchmark results, recovery and S3 remain unverified. The existing hardware checkpoint still applies.
+
 ## 2026-12-27 · Classic setup preview
 
 Use [Preview-Classic.cmd](build/p3v5/Preview-Classic.cmd) for the interactive local unlocked-v3 fixture. The classic layout uses the owner's 1024×768 Gigabyte frame and proportional type, starts at M.I.T., and opens value lists with Enter. F2 retains the detailed inspector. Other GOP sizes retain the earlier dashboard. See [build requirements](build/p3v5/README.md) for local assets. Never package the private artwork or the resulting binaries for release.

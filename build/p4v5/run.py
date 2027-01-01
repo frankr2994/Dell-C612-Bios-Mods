@@ -1,5 +1,6 @@
 """Automated QEMU/OVMF verification suite for T5810ModInitDxe.efi (Offline storage and regression tests)."""
 import hashlib
+import importlib.util
 import os
 import re
 import subprocess
@@ -12,7 +13,10 @@ if not __debug__:
 
 here = Path(__file__).resolve().parent
 os.chdir(here)
-sys.path.insert(0, str(here.parents[1] / "toolchain/python"))
+from prepare_nvme import ROOT
+sys.path.insert(0, str(ROOT / "toolchain/python"))
+if not importlib.util.find_spec("pkg_resources"):
+    sys.path.append(str(Path(sys.prefix) / "Lib/site-packages/pip/_vendor"))
 from pyfatfs.PyFat import PyFat
 from pyfatfs.PyFatFS import PyFatFS
 
@@ -135,7 +139,7 @@ def run_scenario(scenario: str, dxe_mode: str, reuse_vars_from: str | None) -> t
         fs.writebytes("T5810ModInitDxe.efi", dxe_efi.read_bytes())
         fs.writebytes("T5810StubGui.efi", STUB_GUI_EFI.read_bytes())
         if dxe_mode.endswith(("-tbu", "-patched")):
-            patch = Path("../phase0-A34-v01/T5810-A34-System-BIOS.bin").read_bytes()[0x150090:0x158890]
+            patch = (ROOT / "build/phase0-A34-v01/T5810-A34-System-BIOS.bin").read_bytes()[0x150090:0x158890]
             assert hashlib.sha256(patch).hexdigest() == "aa6edbc04fd826073796e7430ccf460203f07652c003068ea381f97b7df4eece"
             if scenario == "v3-tbu-corrupt":
                 patch = patch[:-1] + bytes([patch[-1] ^ 1])

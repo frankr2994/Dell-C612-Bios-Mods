@@ -25,7 +25,7 @@ ASM_PFX(ReplayStart):
     test eax, 0x1e0000
     jnz .done
     mov edi, [esi]
-    cmp edi, 16
+    cmp edi, 32
     ja .done
     add esi, 4
 .loop:

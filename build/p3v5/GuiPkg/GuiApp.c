@@ -86,6 +86,7 @@ STATIC BOOLEAN mClassic, mDetails, mHome, mReturnHome;
 STATIC INT32 mHomeIndex;
 STATIC INT32 mChoice = -1, mInitialChoice, mChoiceCount;
 STATIC INT32 mApplyChoice = -1;
+STATIC INT32 mExplicitNumber = -1;
 STATIC CONST UINT8 mBarSizes[] = { 0, 8, 9, 10, 11, 12, 13, 14, 15 };
 STATIC T5810_MODAL_ID       gModal            = MODAL_NONE;
 STATIC UINTN                gTabItemCount     = 0;
@@ -97,10 +98,12 @@ STATIC INT32                gHiiScroll        = 0;
 STATIC INT32                gModalSel         = 0;
 // F9 edits the DXE profile directly without enabling PEI OcInit.
 STATIC UINTN mSetting;
+STATIC CHAR8 mVoltageText[8];
+STATIC BOOLEAN mVoltageInvalid;
 STATIC CONST CHAR8 *mLabels[] = {
   "PL1 W", "PL2 W", "Ring min", "Ring max", "Core mV offset", "CLR mV offset",
   "Uncore mV offset", "VCCU mV offset", "Core mV override", "CLR mV override",
-  "TBU v3 (0=Off,1=On)"
+  "TBU v3 (0=Off,1=On)", "Core max OC ratio", "VR current (1/8A)", "SVID VCCIN mV"
 };
 
 STATIC
@@ -122,15 +125,32 @@ ProfileValue (T5810_OC_PROFILE *P, INT32 Delta)
       if (V >= 0 && V <= 30) { P->ClrMinRatio = (UINT8)V; }
       return P->ClrMinRatio;
     EDIT (3, ClrMaxOcRatio, UINT8, 0, 42);
-    EDIT (4, CoreOffsetMv, INT16, -150, 150);
-    EDIT (5, ClrOffsetMv, INT16, -150, 150);
-    EDIT (6, UncoreOffsetMv, INT16, -150, 150);
-    EDIT (7, VccuOffsetMv, INT16, -150, 150);
-    EDIT (8, CoreVoltOverrideMv, UINT16, 0, 1350);
-    EDIT (9, ClrVoltOverrideMv, UINT16, 0, 1300);
+    EDIT (4, CoreOffsetMv, INT16, T5810_MIN_FIVR_OFFSET_MV, T5810_MAX_FIVR_OFFSET_MV);
+    EDIT (5, ClrOffsetMv, INT16, T5810_MIN_FIVR_OFFSET_MV, T5810_MAX_FIVR_OFFSET_MV);
+    EDIT (6, UncoreOffsetMv, INT16, T5810_MIN_FIVR_OFFSET_MV, T5810_MAX_FIVR_OFFSET_MV);
+    EDIT (7, VccuOffsetMv, INT16, T5810_MIN_FIVR_OFFSET_MV, T5810_MAX_FIVR_OFFSET_MV);
+    EDIT (8, CoreVoltOverrideMv, UINT16, 0, T5810_MAX_CORE_OVERRIDE_MV);
+    EDIT (9, ClrVoltOverrideMv, UINT16, 0, T5810_MAX_CLR_OVERRIDE_MV);
     case 10:
       if (Delta != 0) { P->TbuV3Enabled = (Delta > 0) ? 1U : 0U; }
       return (INT32)P->TbuV3Enabled;
+    case 11:
+      V = (INT32)P->CoreMaxOcRatio + Delta;
+      if (Delta > 0 && P->CoreMaxOcRatio == 0U) {
+        V = (INT32)((gTel.MaxNonTurboRatio >= 12U) ? gTel.MaxNonTurboRatio : 12U);
+      }
+      if (Delta < 0 && V < 12) { V = 0; }
+      if (Delta != 0 && V >= 0 && V <= 80) { P->CoreMaxOcRatio = (UINT8)V; }
+      return (INT32)P->CoreMaxOcRatio;
+    case 12:
+      V = (INT32)P->CurrentLimitRaw + Delta;
+      if (Delta != 0) {
+        if (V < 0) { V = 0; }
+        if (V > (INT32)T5810_MAX_CURRENT_RAW_XEON) { V = (INT32)T5810_MAX_CURRENT_RAW_XEON; }
+        P->CurrentLimitRaw = (UINT16)V;
+      }
+      return (INT32)P->CurrentLimitRaw;
+    EDIT (13, SvidVccinOverrideMv, UINT16, 0, T5810_MAX_FIVR_TARGET_MV);
   }
 #undef EDIT
   return 0;
@@ -139,6 +159,23 @@ ProfileValue (T5810_OC_PROFILE *P, INT32 Delta)
 STATIC EFI_HANDLE           mAppImageHandle   = NULL;
 STATIC INT32                gProfileSlotSel   = 0;
 
+STATIC VOID
+ProfileLine (CHAR8 *Buf, UINTN Size)
+{
+  INT32 Value = ProfileValue (&gModCfg.ActiveSettings, 0);
+  if (mVoltageText[0]) {
+    AsciiSPrint (Buf, Size, "%a     %a_     Enter stages    Esc cancels", mLabels[mSetting], mVoltageText);
+  } else if ((mSetting == 8 || mSetting == 9 || mSetting == 11 || mSetting == 12 || mSetting == 13) && !Value) {
+    AsciiSPrint (Buf, Size, "%a     Auto", mLabels[mSetting]);
+  } else if (mSetting == 11) {
+    AsciiSPrint (Buf, Size, "%a     %dx", mLabels[mSetting], Value);
+  } else if (mSetting == 12) {
+    AsciiSPrint (Buf, Size, "%a     %d.%03d A (0x%X)", mLabels[mSetting], Value / 8, ((Value % 8) * 1000) / 8, (UINT32)Value);
+  } else {
+    AsciiSPrint (Buf, Size, "%a     %d", mLabels[mSetting], Value);
+  }
+}
+
 STATIC
 BOOLEAN
 IsLockedV3 (
@@ -146,6 +183,22 @@ IsLockedV3 (
   )
 {
   return (BOOLEAN)(T5810ClassifyCpu (&gCaps) == T5810_CPU_LOCKED_V3);
+}
+
+STATIC BOOLEAN
+IsUnlockedCpu (VOID)
+{
+  T5810_CPU_ARCHETYPE  Arch = T5810ClassifyCpu (&gCaps);
+  return (BOOLEAN)(Arch == T5810_CPU_UNLOCKED_V3 || Arch == T5810_CPU_UNLOCKED_V4);
+}
+
+STATIC UINTN
+BenchCoreCount (VOID)
+{
+  if (gCaps.PackageCores >= 1U && gCaps.PackageCores <= 24U) {
+    return (UINTN)gCaps.PackageCores;
+  }
+  return 6U;
 }
 
 STATIC
@@ -461,6 +514,24 @@ FieldLabel (IN CONST T5810_FIELD_DESC *Desc)
     case T5810_FID_SETUP_ABOVE_4G_GATE: return "Dell Above 4G UI Gate (read only)";
     case T5810_FID_PCI_64BIT_ALLOC:     return "64-bit PCI Resource Allocation";
     case T5810_FID_MMIOH_BASE:          return "MMIO High Base";
+    case T5810_FID_EXT_FAN_MODE: return "System Fan Control";
+    case T5810_FID_EXT_FAN_LEVEL: return "Shared Fan Minimum (0-100)";
+    case T5810_FID_EXT_SPEEDSTEP: return "Intel SpeedStep";
+    case T5810_FID_EXT_IDLE: return "CPU C-States";
+    case T5810_FID_EXT_C1E: return "Enhanced Halt (C1E)";
+    case T5810_FID_EXT_PKG_LIMIT: return "Package C-State Limit";
+    case T5810_FID_EXT_EPB: return "Energy Performance Bias";
+    case T5810_FID_EXT_LINK: return "PCIe Link Speed (Dell Policy)";
+    case T5810_FID_EXT_ASPM: return "PCIe ASPM (Dell Policy)";
+    case T5810_FID_EXT_USB_BOOT: return "USB Boot Support";
+    case T5810_FID_EXT_XHCI: return "USB 3.0 Controller";
+    case T5810_FID_EXT_VT: return "Intel Virtualization Technology";
+    case T5810_FID_EXT_NUMA: return "NUMA";
+    case T5810_FID_EXT_BOOT_TYPE: return "Boot Mode";
+    case T5810_FID_EXT_LEGACY_ROM: return "Legacy Option ROMs";
+    case T5810_FID_EXT_FAST_BOOT: return "Fast Boot";
+    case T5810_FID_EXT_POST_DELAY: return "POST Delay";
+    case T5810_FID_EXT_NUMLOCK: return "Boot NumLock";
     default:                            return Desc->Prompt;
   }
 }
@@ -480,6 +551,17 @@ FormatFieldValue (
     return;
   }
 
+  if (Desc->Id == T5810_FID_EXT_FAN_LEVEL) {
+    AsciiSPrint (Buf, BufSize, "%u", Val);
+    return;
+  }
+  if (IsUnlockedCpu () && Desc->Id >= T5810_FID_XE_RATIO_LIMIT_01 &&
+      (UINTN)(Desc->Id - T5810_FID_XE_RATIO_LIMIT_01) < BenchCoreCount ())
+  {
+    if (Val) AsciiSPrint (Buf, BufSize, "%ux", Val);
+    else AsciiStrCpyS (Buf, BufSize, "Auto");
+    return;
+  }
   if (Desc->Id == T5810_FID_MMIOH_BASE && Val == 0U) {
     AsciiSPrint (Buf, BufSize, "3 TiB (A34 default)");
     return;
@@ -529,6 +611,13 @@ FieldBelongsToTab (
   IN T5810_TAB_ID            Tab
   )
 {
+  if (Desc->Id >= T5810_FID_EXT_FAN_MODE) {
+    if (Desc->Id <= T5810_FID_EXT_EPB) return Tab == TAB_POWER;
+    if (Desc->Id <= T5810_FID_EXT_IR) return Tab == TAB_MEMORY;
+    if (Desc->Id <= T5810_FID_EXT_ODD1) return Tab == TAB_PCIE;
+    if (Desc->Id >= T5810_FID_EXT_CHANNEL_WAYS) return Tab == TAB_MEMORY;
+    return Tab == TAB_FIRMWARE;
+  }
   switch (Tab) {
     case TAB_OC_POWER:
       return (BOOLEAN)(Desc->Category == T5810_CAT_CPU_OC ||
@@ -577,10 +666,28 @@ RebuildTabItems (
   }
 
   for (Idx = 0; Idx < (UINTN)T5810_FID_COUNT && gTabItemCount < T5810_MAX_TAB_ITEMS; Idx++) {
-    CONST T5810_FIELD_DESC  *Desc = &gT5810BoardProfile[Idx];
+    // Put native system policy before the reference-only per-port rows.
+    UINTN At = Idx;
+    if (gActiveTab == TAB_MEMORY && Idx < T5810_FID_EXT_CHANNEL_WAYS) {
+      At = (Idx + T5810_FID_EXT_FAN_MODE) % T5810_FID_EXT_CHANNEL_WAYS;
+    } else if (gActiveTab == TAB_POWER) {
+      At = (Idx + T5810_FID_EXT_FAN_MODE) % T5810_FID_COUNT;
+    } else if (gActiveTab == TAB_PCIE && Idx >= T5810_FID_PORT_1A_SPEED) {
+      At = T5810_FID_PORT_1A_SPEED + (Idx - T5810_FID_PORT_1A_SPEED +
+           T5810_FID_EXT_FAN_MODE - T5810_FID_PORT_1A_SPEED) % (T5810_FID_COUNT - T5810_FID_PORT_1A_SPEED);
+    }
+    CONST T5810_FIELD_DESC  *Desc = &gT5810BoardProfile[At];
     T5810_FIELD_EVAL        Eval;
 
     if (!FieldBelongsToTab (Desc, gActiveTab)) {
+      continue;
+    }
+    // Hide active-core turbo ratio bins beyond the detected package core count.
+    if (IsUnlockedCpu () && Desc->Id >= T5810_FID_XE_RATIO_LIMIT_01 &&
+        Desc->Id <= T5810_FID_XE_RATIO_LIMIT_24 &&
+        (UINTN)(Desc->Id - T5810_FID_XE_RATIO_LIMIT_01) >= BenchCoreCount ())
+    {
+      gTabHiddenCount++;
       continue;
     }
 
@@ -608,6 +715,9 @@ RebuildTabItems (
   }
 }
 
+STATIC VOID SwitchTab (IN T5810_TAB_ID NewTab);
+#include "BootMenu.h"
+
 STATIC
 UINTN
 GetTotalPendingCount (
@@ -615,6 +725,7 @@ GetTotalPendingCount (
   )
 {
   UINTN  Count = T5810StoreComputeDiff (&gSession, gDiffs, T5810_FID_COUNT);
+  if (BootChanges ()) Count++;
   if (gModCfgDirty) {
     Count++;
   }
@@ -722,6 +833,37 @@ ReBarReadyToSave (
   return TRUE;
 }
 
+STATIC UINT32
+Staged (T5810_FIELD_ID Id)
+{
+  UINT32 Value = MAX_UINT32;
+  if (EFI_ERROR (T5810StoreGetField (&gSession, Id, &Value))) return MAX_UINT32;
+  return Value;
+}
+
+#include "BenchRatios.h"
+
+STATIC CONST CHAR8 *
+FieldRequirement (T5810_FIELD_ID Id)
+{
+  if (IsUnlockedCpu () && Id >= T5810_FID_XE_RATIO_LIMIT_01 && Id <= T5810_FID_XE_RATIO_LIMIT_24)
+    return "Use B for active-core limits or F9 Core max OC ratio for DXE OC.";
+  switch (Id) {
+    case T5810_FID_EXT_FAN_LEVEL:
+      if (Staged (T5810_FID_EXT_FAN_MODE) != 0) return "Select Auto fan control first.";
+      if (Staged (T5810_FID_SETUP_ABOVE_4G_GATE) != 1) return "A34 SetupPrep has disabled fan adjustment.";
+      break;
+    case T5810_FID_EXT_EPB:
+      if (Staged (T5810_FID_EXT_EPB_MODE) != 0) return "Enable Energy Performance Tuning first.";
+      break;
+    case T5810_FID_EXT_IR:
+      if (Staged (T5810_FID_EXT_VTD) != 1) return "Enable Intel VT-d first.";
+      break;
+    default: break;
+  }
+  return NULL;
+}
+
 STATIC
 VOID
 EditSelectedItem (
@@ -822,6 +964,12 @@ EditSelectedItem (
     return;
   }
 
+  Reason = FieldRequirement (Desc->Id);
+  if (Reason) {
+    SetToast (COL_WARN_TX, "%a", Reason);
+    LogEvent ("DEPENDENCY fid=%u blocked\r\n", (UINT32)Desc->Id);
+    return;
+  }
   if (Desc->Id == T5810_FID_OC_LOCK) {
     BOOLEAN  CurLock = TRUE;
     (VOID)T5810StoreGetOcLockEnabled (&gSession, &CurLock);
@@ -865,6 +1013,7 @@ EditSelectedItem (
     }
   }
 
+  if (mExplicitNumber >= 0) NewVal = (UINT32)mExplicitNumber;
   if ((Desc->Id == T5810_FID_OC_FEATURE && NewVal != 0) ||
       (Desc->Id >= T5810_FID_XE_RATIO_LIMIT_01 && Desc->Id <= T5810_FID_XE_RATIO_LIMIT_24 &&
        T5810ClassifyCpu (&gCaps) == T5810_CPU_LOCKED_V3)) {
@@ -911,7 +1060,7 @@ DrawChromeAndGetContentTop (
     UINT32 Red = (Line < 28) ? (UINT32)(7 + Line) : (UINT32)(44 - Line);
     FbHLine (&gFb, 0, Line, W, (Red << 16) | 0x0304U);
   }
-  FbDrawText (&gFb, 18, 10, "PRECISION  T5810", COL_TEXT, 158, TRUE);
+  FbDrawText (&gFb, 18, 10, "Blasted Bios", COL_TEXT, 158, TRUE);
   FbDrawText (&gFb, 168, 10, "A34", COL_ACCENT, 36, FALSE);
   Pending = GetTotalPendingCount ();
   AsciiSPrint (Buf, sizeof (Buf), "%a   |   %u pending",
@@ -1471,8 +1620,11 @@ RenderInspectorPane (
   }
 
   // IFR Bounds & Safety Clamps
-  AsciiSPrint (Buf, sizeof (Buf), "IFR [%u..%u] | Clamp [%u..%u]",
-               Desc->IfrMin, Desc->IfrMax, Desc->SafeMin, Desc->SafeMax);
+  if (Desc->SafeMin == Desc->IfrMin && Desc->SafeMax == Desc->IfrMax)
+    AsciiSPrint (Buf, sizeof (Buf), "IFR [%u..%u]", Desc->IfrMin, Desc->IfrMax);
+  else
+    AsciiSPrint (Buf, sizeof (Buf), "IFR [%u..%u] | Clamp [%u..%u]",
+                 Desc->IfrMin, Desc->IfrMax, Desc->SafeMin, Desc->SafeMax);
   DrawKvRow (X + 12, Cy, 108, Tw, "Bounds:", Buf, COL_TEXT_DIM);
   Cy += 20;
 
@@ -2095,12 +2247,14 @@ RenderModal (
                      (UINT32)gModCfg.ActiveSettings.TbuV3Enabled, (UINT32)gModCfg.Edk2NvmeEnable);
         FbDrawText (&gFb, Mx + 14, Cy, Buf, COL_PENDING_TX, Mw - 28, FALSE);
         if (Cy + 40 < My + Mh - 64) {
-          AsciiSPrint (Buf, sizeof (Buf), "DXE PL %u/%u W  Ring %u/%u  Offsets %d/%d/%d/%d mV  Override %u/%u mV",
+          AsciiSPrint (Buf, sizeof (Buf), "DXE PL %u/%uW  Imax %uA  Core/Ring %ux/%ux  VCCIN %umV  Ovr %u/%u  Off %d/%d/%d/%d",
                        (UINT32)Profile->Pl1Watts, (UINT32)Profile->Pl2Watts,
-                       (UINT32)Profile->ClrMinRatio, (UINT32)Profile->ClrMaxOcRatio,
+                       (UINT32)(Profile->CurrentLimitRaw / 8U),
+                       (UINT32)Profile->CoreMaxOcRatio, (UINT32)Profile->ClrMaxOcRatio,
+                       (UINT32)Profile->SvidVccinOverrideMv,
+                       (UINT32)Profile->CoreVoltOverrideMv, (UINT32)Profile->ClrVoltOverrideMv,
                        (INT32)Profile->CoreOffsetMv, (INT32)Profile->ClrOffsetMv,
-                       (INT32)Profile->UncoreOffsetMv, (INT32)Profile->VccuOffsetMv,
-                       (UINT32)Profile->CoreVoltOverrideMv, (UINT32)Profile->ClrVoltOverrideMv);
+                       (INT32)Profile->UncoreOffsetMv, (INT32)Profile->VccuOffsetMv);
           FbDrawText (&gFb, Mx + 14, Cy + 20, Buf, COL_PENDING_TX, Mw - 28, FALSE);
         }
       }
@@ -2166,8 +2320,8 @@ RenderModal (
     }
 
     // 3 OC Profile Slots
-    AsciiSPrint (Buf, sizeof (Buf), "DXE [Tab] %a = %d [Left/Right]   Slots [Up/Down]",
-                 mLabels[mSetting], ProfileValue (&gModCfg.ActiveSettings, 0));
+    ProfileLine (Buf, sizeof (Buf));
+    AsciiStrCatS (Buf, sizeof (Buf), "    Tab   Next    V   Core mV");
     FbDrawText (&gFb, Mx + 14, Cy, Buf, COL_ACCENT, Mw - 28, TRUE);
     Cy += 20;
     for (I = 0; I < T5810_OC_PROFILE_COUNT; I++) {
@@ -2323,6 +2477,7 @@ RenderFirmware (INT32 Top, INT32 Bottom)
 
 #include "ClassicMenu.h"
 #include "ClassicDialogs.h"
+#include "PreviewRecovery.h"
 
 STATIC
 VOID
@@ -2365,8 +2520,13 @@ RenderFrame (
   }
 
   if (mChoice >= 0) DrawChoice ();
+  if (mBootOpen) DrawBootMenu ();
+  if (mNumber) DrawNumber ();
+  if (mBenchOpen) DrawBench ();
   if (gModal == MODAL_SAVE_F10 && mClassic && !mDetails) {
     ClassicSave ();
+  } else if (gModal == MODAL_OC_F9 && mClassic && !mDetails) {
+    ClassicProfiles ();
   } else if (gModal != MODAL_NONE) {
     RenderModal ();
   }
@@ -2392,6 +2552,18 @@ DoCommitAction (
   EFI_STATUS   S1;
   EFI_STATUS   S2 = EFI_SUCCESS;
 
+  if (BenchPending ()) {
+    SetToast (COL_WARN_TX, "Benchmark ratios are temporary. T queues one VM session. F5 discards edits.");
+    LogEvent ("BENCH persistent save blocked\r\n");
+    return;
+  }
+  if (gModCfg.ActiveSettings.ReBarEnabled &&
+      (Staged (T5810_FID_EXT_BOOT_TYPE) != 1 || Staged (T5810_FID_EXT_CSM) != 0 ||
+       Staged (T5810_FID_EXT_LEGACY_ROM) != 0)) {
+    SetToast (COL_WARN_TX, "ReBAR requires UEFI. Disable CSM and Legacy Option ROMs under BIOS.");
+    LogEvent ("REBAR boot conflict\r\n");
+    return;
+  }
   if (!ReBarReadyToSave ()) {
     return;
   }
@@ -2399,6 +2571,17 @@ DoCommitAction (
     SetToast (COL_MISMATCH_TX, "Invalid DXE profile: %a", Reason);
     return;
   }
+  if (EFI_ERROR (CheckBootSource ())) {
+    SetToast (COL_WARN_TX, "Boot list changed. Discard and open F11 again.");
+    return;
+  }
+#if T5810_OVMF_MOCK_BUILD
+  if ((gModCfgDirty || T5810StoreComputeDiff (&gSession, NULL, 0)) &&
+      EFI_ERROR (SnapshotPreview (FALSE))) {
+    SetToast (COL_WARN_TX, "Unable to record previous settings. Nothing saved.");
+    return;
+  }
+#endif
   S1 = T5810StoreCommit (&gSession, &gCaps, &Reason);
   if (EFI_ERROR (S1)) {
     SetToast (COL_MISMATCH_TX, "Commit BLOCKED (%r): %a", S1, Reason ? Reason : "Write protected");
@@ -2429,6 +2612,10 @@ DoCommitAction (
   if (!EFI_ERROR (T5810StoreLoad (&gSession))) {
     gStoresLiveLoaded = TRUE;
   }
+  if (EFI_ERROR (CommitBoot ())) {
+    SetToast (COL_WARN_TX, "Other changes saved. Boot priority could not be verified.");
+    return;
+  }
   SetToast (COL_VERIFIED_TX, "Firmware variables committed and verified.");
   LogEvent ("COMMIT status=EFI_SUCCESS verified=1\r\n");
   gModal       = MODAL_NONE;
@@ -2442,12 +2629,69 @@ DoDiscardAction (
   )
 {
   (VOID)T5810StoreRollback (&gSession, &gCaps, FALSE);
+  DiscardBoot ();
   CopyMem (&gModCfg, &gModCfgOrig, sizeof (gModCfg));
   gModCfgDirty = FALSE;
   SetToast (COL_TEXT, "All staged changes discarded.");
   LogEvent ("DISCARD ok\r\n");
   gModal       = MODAL_NONE;
   gNeedsRedraw = TRUE;
+}
+
+STATIC
+VOID
+VoltageKey (UINT16 Scan, CHAR16 Ch)
+{
+  UINTN Len = AsciiStrLen (mVoltageText);
+  gNeedsRedraw = TRUE;
+  if (Scan == SCAN_ESC) {
+    mVoltageText[0] = 0;
+    mVoltageInvalid = FALSE;
+    gToastMsg[0] = 0;
+  } else if (mVoltageInvalid) {
+    SetToast (COL_WARN_TX, "Enter whole millivolts. Esc cancels the invalid edit.");
+  } else if (Ch == CHAR_BACKSPACE && Len) {
+    mVoltageText[Len-1] = 0;
+    gToastMsg[0] = 0;
+  } else if ((Ch >= L'0' && Ch <= L'9') || (!Len && Ch == L'-')) {
+    if (Len + 1 >= sizeof (mVoltageText)) {
+      mVoltageInvalid = TRUE;
+      SetToast (COL_WARN_TX, "Too many digits. Esc cancels the edit.");
+      return;
+    }
+    mVoltageText[Len] = (CHAR8)Ch;
+    mVoltageText[Len+1] = 0;
+    gToastMsg[0] = 0;
+  } else if (Ch == CHAR_CARRIAGE_RETURN && Len) {
+    T5810_OC_PROFILE Trial = gModCfg.ActiveSettings;
+    CONST CHAR8 *Reason = NULL;
+    BOOLEAN Negative = (BOOLEAN)(mVoltageText[0] == '-');
+    INT32 Requested = 0;
+    if (Negative && Len == 1) return;
+    for (UINTN I = Negative; I < Len; ++I) Requested = Requested*10 + mVoltageText[I] - '0';
+    if (Negative) Requested = -Requested;
+    INT32 Current = ProfileValue (&Trial, 0);
+    if (ProfileValue (&Trial, Requested - Current) != Requested ||
+        EFI_ERROR (T5810ModConfigValidateProfile (&Trial, &gCaps, &Reason))) {
+      SetToast (COL_WARN_TX, "%a", Reason ? Reason : "Value cannot be encoded. Use Backspace or Esc.");
+      LogEvent ("VOLTAGE rejected field=%u value=%d\r\n", (UINT32)mSetting, Requested);
+      return;
+    }
+    mVoltageText[0] = 0;
+    if (Requested == Current) {
+      gToastMsg[0] = 0;
+      return;
+    }
+    AsciiStrCpyS (Trial.Name, sizeof (Trial.Name), "Custom DXE");
+    gModCfg.ActiveProfileIndex = 0xFFU;
+    gModCfg.ActiveSettings = Trial;
+    gModCfgDirty = TRUE;
+    SetToast (COL_PENDING_TX, "Staged %a = %d. Review with F10.", mLabels[mSetting], Requested);
+    LogEvent ("VOLTAGE staged field=%u value=%d\r\n", (UINT32)mSetting, Requested);
+  } else if (Ch >= L' ') {
+    mVoltageInvalid = TRUE;
+    SetToast (COL_WARN_TX, "Enter whole millivolts. Esc cancels the invalid edit.");
+  }
 }
 
 STATIC
@@ -2477,6 +2721,29 @@ HandleModalKey (
   }
 
   if (gModal == MODAL_SAVE_F10) {
+#if T5810_OVMF_MOCK_BUILD
+    if (Ch == L't' || Ch == L'T' || (BenchPending () && Ch == CHAR_CARRIAGE_RETURN && gModalSel == 0)) {
+      if (BenchPending () && !BenchReady (&gModCfg.ActiveSettings)) return;
+      if (BootChanges () || !ReBarReadyToSave () ||
+          EFI_ERROR (T5810ModConfigValidateProfile (&gModCfg.ActiveSettings,&gCaps,NULL))) {
+        SetToast (COL_WARN_TX, "Check profile and ReBAR. Boot priority edits cannot be trialed.");
+      } else if (EFI_ERROR (SnapshotPreview (TRUE))) {
+        SetToast (COL_WARN_TX, "Could not schedule the virtual trial.");
+      } else {
+        DoDiscardAction ();
+        SetToast (COL_PENDING_TX, "Trial queued for the next preview launch only.");
+      }
+      gNeedsRedraw = TRUE;
+      return;
+    }
+    if (Ch == L'k' || Ch == L'K') {
+      Status = RecallPreview (FALSE);
+      if (EFI_ERROR (Status)) SetToast (COL_WARN_TX, "No compatible prior settings (%r).",Status);
+      else SetToast (COL_PENDING_TX, "Previous tuning staged. Boot priority stays separate.");
+      gNeedsRedraw = TRUE;
+      return;
+    }
+#endif
     if (Scan == SCAN_LEFT) {
       gModalSel    = (gModalSel + 3) % 4;
       gNeedsRedraw = TRUE;
@@ -2485,6 +2752,17 @@ HandleModalKey (
       gNeedsRedraw = TRUE;
     } else if (Ch == L'c' || Ch == L'C' || (Ch == CHAR_CARRIAGE_RETURN && gModalSel == 0)) {
       DoCommitAction ();
+    } else if (Ch == L'r' || Ch == L'R') {
+      if (GetTotalPendingCount () > 0U && T5810CanWriteNvram (&gCaps, NULL)) {
+        DoCommitAction ();
+        if (gModal == MODAL_SAVE_F10) {
+          return;
+        }
+      }
+      LogEvent ("REBOOT warm\r\n");
+      if (gRT != NULL) {
+        gRT->ResetSystem (EfiResetWarm, EFI_SUCCESS, 0, NULL);
+      }
     } else if (Ch == L'd' || Ch == L'D' || (Ch == CHAR_CARRIAGE_RETURN && gModalSel == 1)) {
       DoDiscardAction ();
     } else if (Ch == L'x' || Ch == L'X' || (Ch == CHAR_CARRIAGE_RETURN && gModalSel == 2)) {
@@ -2497,14 +2775,18 @@ HandleModalKey (
   }
 
   if (gModal == MODAL_OC_F9) {
-    if (Ch == CHAR_TAB) {
+    if (Ch == L'v' || Ch == L'V') {
+      mSetting = 8;
+      gNeedsRedraw = TRUE;
+    } else if (Ch == CHAR_TAB) {
       mSetting = (mSetting + 1) % ARRAY_SIZE (mLabels);
       gNeedsRedraw = TRUE;
     } else if (Scan == SCAN_LEFT || Scan == SCAN_RIGHT) {
       T5810_OC_PROFILE Trial = gModCfg.ActiveSettings;
       BOOLEAN Shift = (BOOLEAN)((Kd->KeyState.KeyShiftState & EFI_SHIFT_STATE_VALID) != 0 &&
         (Kd->KeyState.KeyShiftState & (EFI_LEFT_SHIFT_PRESSED | EFI_RIGHT_SHIFT_PRESSED)) != 0);
-      INT32 Step = (Shift && (mSetting < 2 || (mSetting > 3 && mSetting < 10))) ? 10 : 1;
+      INT32 Step = (mSetting == 12) ? (Shift ? 80 : 8) :
+                   ((Shift && (mSetting < 2 || (mSetting > 3 && mSetting < 10) || mSetting == 13)) ? 10 : 1);
       INT32 Value;
       if (mSetting == 10 && !IsLockedV3 ()) {
         gModCfg.ActiveSettings.TbuV3Enabled = 0U;
@@ -2615,6 +2897,7 @@ HandleModalKey (
 }
 
 #include "UsbCapture.h"
+#include "UsbProfiles.h"
 
 STATIC
 VOID
@@ -2632,6 +2915,18 @@ HandleKey (
     gNeedsRedraw = TRUE;
     return;
   }
+  if (mBootOpen) {
+    BootKey (Scan, Ch);
+    return;
+  }
+  if (mBenchOpen) {
+    BenchKey (Scan, Ch);
+    return;
+  }
+  if (mNumber) {
+    HandleNumber (Scan, Ch);
+    return;
+  }
   if (mChoice >= 0) {
     if (Scan == SCAN_UP || Scan == SCAN_DOWN) {
       mChoice = (mChoice + (Scan == SCAN_UP ? mChoiceCount-1 : 1)) % mChoiceCount;
@@ -2641,6 +2936,16 @@ HandleKey (
     return;
   }
   if (gModal != MODAL_NONE) {
+    if (gModal == MODAL_OC_F9 && ((mSetting >= 4 && mSetting <= 9) || mSetting == 13) &&
+        (mVoltageText[0] || (Ch >= L'0' && Ch <= L'9') || Ch == L'-')) {
+      VoltageKey (Scan, Ch);
+      return;
+    }
+    if (gModal == MODAL_OC_F9 && (Scan == SCAN_F3 || Scan == SCAN_F4)) {
+      TransferProfile ((BOOLEAN)(Scan == SCAN_F3));
+      gNeedsRedraw = TRUE;
+      return;
+    }
     if (gModal == MODAL_SAVE_F10 && mClassic && !mDetails &&
         (Scan == SCAN_PAGE_UP || Scan == SCAN_PAGE_DOWN)) {
       mDiffTop += Scan == SCAN_PAGE_UP ? -9 : 9;
@@ -2652,6 +2957,10 @@ HandleKey (
   }
 
   mDiffTop = 0;
+  if ((Ch == L'b' || Ch == L'B') && mClassic && IsUnlockedCpu ()) {
+    OpenBench ();
+    return;
+  }
   if (mClassic) {
     if (Scan == SCAN_F2 && !Shift && gActiveTab != TAB_RAW_HII) {
       mDetails = !mDetails;
@@ -2682,6 +2991,10 @@ HandleKey (
     if (gActiveTab == TAB_PCIE && (Ch == L'v' || Ch == L'V')) mDetails = TRUE;
   }
   // Global hotkeys
+  if (Scan == SCAN_F11 && mClassic) {
+    OpenBoot ();
+    return;
+  }
   if (Scan == SCAN_F10) {
     gModal       = MODAL_SAVE_F10;
     gModalSel    = 0;
@@ -2690,8 +3003,11 @@ HandleKey (
     return;
   }
   if (Scan == SCAN_F9) {
-    gModal       = MODAL_OC_F9;
-    gNeedsRedraw = TRUE;
+    mSetting        = 0;
+    mVoltageText[0] = 0;
+    mVoltageInvalid = FALSE;
+    gModal          = MODAL_OC_F9;
+    gNeedsRedraw    = TRUE;
     LogEvent ("MODAL open=F9 safemode=%u attempts=%u\r\n",
               (UINT32)gModCfg.Watchdog.SafeModeActive,
               (UINT32)gModCfg.Watchdog.BootAttemptCount);
@@ -2743,6 +3059,10 @@ HandleKey (
     return;
   }
 
+  if (mClassic && !mDetails && gActiveTab == TAB_HW_FANS && Ch == CHAR_CARRIAGE_RETURN) {
+    SwitchTab (TAB_POWER);
+    return;
+  }
   // List navigation & editing
   // The M.I.T. directory has its own cursor. Never dispatch list edits to
   // an invisible item in the underlying OC page.
@@ -2758,7 +3078,8 @@ HandleKey (
     return;
   }
 
-  if (gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) {
+  if (gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE ||
+      (gActiveTab == TAB_FIRMWARE && mClassic && !mDetails)) {
     if (gActiveTab == TAB_PCIE && (Ch == L'v' || Ch == L'V')) {
       ++mInventoryPage;
       gNeedsRedraw = TRUE;
@@ -2795,6 +3116,7 @@ HandleMouseClick (
 {
   UINTN  I;
 
+  if (mBootOpen || mNumber || mBenchOpen || mVoltageText[0]) return;
   if (mChoice >= 0) {
     INT32 Offset = Y - (mPopup.Y+40);
     if (RectContains (mPopup, X, Y) && Offset >= 0 && Offset/23 < MIN (14,mChoiceCount)) {
@@ -2809,7 +3131,7 @@ HandleMouseClick (
         EFI_KEY_DATA  Fake;
         ZeroMem (&Fake, sizeof (Fake));
         if (gModal == MODAL_SAVE_F10) {
-          Fake.Key.UnicodeChar = (I == 0) ? L'C' : ((I == 1) ? L'D' : ((I == 2) ? L'X' : 0));
+          Fake.Key.UnicodeChar = (I == 0) ? (BenchPending () ? L'T' : L'C') : ((I == 1) ? L'D' : ((I == 2) ? L'X' : 0));
           Fake.Key.ScanCode    = (I == 3) ? SCAN_ESC : SCAN_NULL;
         } else if (gModal == MODAL_OC_F9) {
           Fake.Key.UnicodeChar = (I == 0) ? L'L' : ((I == 1) ? L'S' : ((I == 2) ? L'R' : L'W'));
@@ -2822,6 +3144,24 @@ HandleMouseClick (
   }
 
   if (mClassic && !mDetails) {
+    if (gActiveTab == TAB_HW_FANS && Y >= 502 && Y < 524) {
+      SwitchTab (TAB_POWER);
+      return;
+    }
+    if (gActiveTab == TAB_DASHBOARD && Y >= 481 && Y < 525) {
+      if (Y < 503) SwitchTab (TAB_HW_FANS);
+      else { mDetails = TRUE; gNeedsRedraw = TRUE; }
+      return;
+    }
+    if (gActiveTab == TAB_FIRMWARE && Y >= 415 && Y < 459) {
+      if (Y < 437) { mDetails = TRUE; gNeedsRedraw = TRUE; }
+      else SwitchTab (TAB_RAW_HII);
+      return;
+    }
+    if (gActiveTab == TAB_FIRMWARE && Y >= 459 && Y < 481) {
+      OpenBoot ();
+      return;
+    }
     if (X >= 93 && X < 194 && Y >= 692 && Y <= 732) {
       EFI_KEY_DATA Back;
       ZeroMem (&Back, sizeof (Back));
@@ -2846,7 +3186,8 @@ HandleMouseClick (
     }
   }
 
-  if ((gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE) &&
+  if ((gActiveTab == TAB_OC_POWER || gActiveTab == TAB_POWER || gActiveTab == TAB_MEMORY || gActiveTab == TAB_PCIE ||
+      (gActiveTab == TAB_FIRMWARE && mClassic && !mDetails)) &&
       RectContains (gListAreaRect, X, Y))
   {
     INT32  ClickedRow = gScrollTop + ((Y - gListAreaRect.Y) / gListRowHeight);
@@ -3068,7 +3409,17 @@ UefiMain (
 #endif
   mClassic = (BOOLEAN)(gFb.Width == 1024 && gFb.Height == 768);
   if (mClassic) SwitchTab (TAB_OC_POWER);
+#if T5810_OVMF_MOCK_BUILD
+  Status = RecallPreview (TRUE);
+  if (!EFI_ERROR (Status)) SetToast (COL_PENDING_TX, BenchPending () ?
+    "One-session ratio preview. B inspects the table. F5 restores the baseline." :
+    "One-session preview. F10 saves it. F5 restores the baseline.");
+  else if (Status != EFI_NOT_FOUND) SetToast (COL_WARN_TX, "Skipped the pending preview trial (%r).",Status);
+  LogEvent ("EXTENDED fan=%u link=%u rate=%u\r\n",Staged (T5810_FID_EXT_FAN_LEVEL),
+            Staged (T5810_FID_EXT_LINK),Staged (T5810_FID_MEMORY_FREQUENCY));
+#endif
   // Initial render
+  if (IsUnlockedCpu ()) LogBench ("start");
   RebuildTabItems ();
   RenderFrame ();
 

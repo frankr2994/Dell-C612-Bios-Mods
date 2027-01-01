@@ -77,7 +77,9 @@ FbInit (
     FreePool (Info);
   }
 
-  TargetMode = Gop->Mode->Mode;
+  Fb->OrigModeIndex = Gop->Mode->Mode;
+  Fb->ModeChanged   = FALSE;
+  TargetMode        = Gop->Mode->Mode;
   if (Best1024 != MAX_UINT32) {
     TargetMode = Best1024;
   } else if (Best1280 != MAX_UINT32) {
@@ -89,7 +91,9 @@ FbInit (
   }
 
   if (TargetMode != Gop->Mode->Mode) {
-    (VOID)Gop->SetMode (Gop, TargetMode);
+    if (!EFI_ERROR (Gop->SetMode (Gop, TargetMode))) {
+      Fb->ModeChanged = TRUE;
+    }
   }
 
   Fb->Gop       = Gop;
@@ -114,9 +118,16 @@ FbFree (
   IN OUT T5810_FB  *Fb
   )
 {
-  if (Fb != NULL && Fb->BackBuf != NULL) {
+  if (Fb == NULL) {
+    return;
+  }
+  if (Fb->BackBuf != NULL) {
     FreePool (Fb->BackBuf);
     Fb->BackBuf = NULL;
+  }
+  if (Fb->Gop != NULL && Fb->ModeChanged) {
+    (VOID)Fb->Gop->SetMode (Fb->Gop, Fb->OrigModeIndex);
+    Fb->ModeChanged = FALSE;
   }
 }
 

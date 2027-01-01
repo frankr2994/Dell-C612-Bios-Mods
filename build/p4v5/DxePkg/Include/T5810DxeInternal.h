@@ -65,12 +65,17 @@
   { 0x5810C612, 0xA340, 0x4B2E, { 0x91, 0x58, 0x10, 0xD3, 0x11, 0xC6, 0x12, 0x11 } }
 
 // Architectural MSR indices
+#define MSR_CORE_THREAD_COUNT       0x00000035U
 #define MSR_IA32_BIOS_SIGN_ID       0x0000008BU
 #define MSR_PLATFORM_INFO           0x000000CEU
 #define MSR_OC_MAILBOX              0x00000150U
 #define MSR_FLEX_RATIO              0x00000194U
+#define MSR_TURBO_RATIO_LIMIT3      0x000001ACU
 #define MSR_TURBO_RATIO_LIMIT       0x000001ADU
 #define MSR_TURBO_RATIO_LIMIT1      0x000001AEU
+#define MSR_TURBO_RATIO_LIMIT2      0x000001AFU
+#define MSR_UNCORE_BUS_NO           0x00000300U
+#define MSR_VR_CURRENT_CONFIG       0x00000601U
 #define MSR_RAPL_POWER_UNIT         0x00000606U
 #define MSR_PKG_POWER_LIMIT         0x00000610U
 #define MSR_UNCORE_RATIO_LIMIT      0x00000620U
@@ -78,6 +83,8 @@
 // MSR 0x150 OC Mailbox commands & domains (Haswell-EP / Broadwell-EP)
 #define OC_MAILBOX_CMD_READ_VOLTAGE   0x10U
 #define OC_MAILBOX_CMD_WRITE_VOLTAGE  0x11U
+#define OC_MAILBOX_CMD_READ_SVID      0x12U
+#define OC_MAILBOX_CMD_WRITE_SVID     0x13U
 #define OC_DOMAIN_IA_CORE             0U
 #define OC_DOMAIN_RING_CLR            2U
 #define OC_DOMAIN_UNCORE_SA           3U
@@ -140,6 +147,7 @@ typedef struct {
   INT16   ReadbackOffsetMv;
   UINT16  RequestedOverrideMv;
   UINT16  ReadbackOverrideMv;
+  UINT8   ReadbackRatio;
 } T5810_FIVR_DOMAIN_RESULT;
 
 // ReBAR device result record
@@ -198,16 +206,28 @@ typedef struct {
   UINT32                    NvramWriteCount;    // Total NVRAM writes performed (MUST be 0 in real mode)
 
   // OC / Power / Ring / FIVR / TBU results
+  T5810_FIELD_STATE         CoreRatioState;
+  UINT64                    Msr1ADBefore;
+  UINT64                    Msr1ADAfter;
   T5810_FIELD_STATE         PowerLimitState;
   UINT64                    Msr610Before;
   UINT64                    Msr610After;
+  UINT64                    RaplMirrorAddr;
+  T5810_FIELD_STATE         CurrentLimitState;
+  UINT64                    Msr601Before;
+  UINT64                    Msr601After;
   T5810_FIELD_STATE         RingRatioState;
   UINT64                    Msr620Before;
   UINT64                    Msr620After;
   T5810_FIELD_STATE         FivrState;
   T5810_FIVR_DOMAIN_RESULT  FivrDomains[4];     // Core, Ring, Uncore/SA, IO
+  T5810_FIELD_STATE         SvidVccinState;
+  UINT16                    SvidVccinRequestedMv;
+  UINT16                    SvidVccinReadbackMv;
   T5810_FIELD_STATE         TbuV3State;
   CHAR8                     TbuReason[64];
+  BOOLEAN                   EndOfDxeRegistered;
+  BOOLEAN                   EndOfDxeReapplied;
 
   // ReBAR results
   T5810_FIELD_STATE         ReBarState;
@@ -241,6 +261,7 @@ typedef struct {
   BOOLEAN              SetupStoreLoaded;
   BOOLEAN              TurboActive;
   UINT8                TurboRatio;
+  BOOLEAN              EndOfDxePass;
 } T5810_DXE_CTX;
 
 extern T5810_DXE_CTX  gDxeCtx;
@@ -285,6 +306,12 @@ T5810HwWriteMsr64 (
   IN  UINT64  Value
   );
 
+BOOLEAN
+T5810ResolveRaplMirror (
+  IN  CONST T5810_HW_CAPS  *Caps,
+  OUT UINT64               *Address
+  );
+
 // ---------------------------------------------------------------------------
 // S3Replay.c — A34-verified S3 Boot Script replay (MEM/PCI/INFO + IA32 NVS)
 // ---------------------------------------------------------------------------
@@ -292,6 +319,11 @@ T5810HwWriteMsr64 (
 VOID
 T5810S3Init (
   IN OUT T5810_DXE_CTX  *Ctx
+  );
+
+VOID
+T5810S3ResetMsrQueue (
+  VOID
   );
 
 VOID
@@ -352,6 +384,11 @@ T5810ReBarApplyPrePciBus (
   IN OUT T5810_DXE_CTX  *Ctx
   );
 
+VOID
+T5810ReBarFinalizeS3AtEndOfDxe (
+  IN OUT T5810_DXE_CTX  *Ctx
+  );
+
 // ---------------------------------------------------------------------------
 // HotkeyHook.c — Zero-patch AMI_POST_MANAGER_PROTOCOL + SimpleTextInputEx hook
 // ---------------------------------------------------------------------------
@@ -359,6 +396,11 @@ T5810ReBarApplyPrePciBus (
 VOID
 T5810HotkeyHookInit (
   IN OUT T5810_DXE_CTX  *Ctx
+  );
+
+VOID
+T5810HotkeyUnhookConIn (
+  VOID
   );
 
 // ---------------------------------------------------------------------------

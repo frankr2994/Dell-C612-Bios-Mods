@@ -3,7 +3,7 @@ setlocal
 set "TOOLS=%~dp0..\..\toolchain"
 if not exist "%TOOLS%\edk2\edksetup.bat" set "TOOLS=%~dp0..\..\..\..\toolchain"
 cd /d "%TOOLS%\edk2" || exit /b 1
-set "PACKAGES_PATH=%~dp0.;%~dp0..\p2v2"
+set "PACKAGES_PATH=%~dp0.;%~dp0generated"
 set "NASM_PREFIX=%LOCALAPPDATA%\bin\NASM\"
 set "PYTHON_COMMAND=python"
 set "IASL_PREFIX=%CD%\..\"

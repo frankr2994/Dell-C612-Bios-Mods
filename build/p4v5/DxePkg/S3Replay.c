@@ -24,7 +24,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <T5810DxeInternal.h>
 
-#define T5810_MAX_S3_MSRS  16U
+#define T5810_MAX_S3_MSRS  32U
 
 #pragma pack(1)
 typedef struct {
@@ -39,8 +39,10 @@ typedef struct {
 } T5810_IA32_MSR_TABLE;
 #pragma pack()
 
-STATIC EFI_S3_SAVE_STATE_PROTOCOL  *mS3SaveState = NULL;
+STATIC EFI_S3_SAVE_STATE_PROTOCOL  *mS3SaveState  = NULL;
 STATIC T5810_IA32_MSR_TABLE        mPendingMsrs;
+STATIC EFI_PHYSICAL_ADDRESS        mThunkPageAddr = 0ULL;
+STATIC BOOLEAN                     mInfoRecorded  = FALSE;
 
 // NASM-assembled & ndisasm-verified 61-byte 32-bit IA32 protected-mode wrmsr
 // replay loop (cdecl, preserves all GP registers via pushad/popad, returns 0).
@@ -115,7 +117,9 @@ T5810S3Init (
   EFI_STATUS  Status;
 
   ZeroMem (&mPendingMsrs, sizeof (mPendingMsrs));
-  mS3SaveState = NULL;
+  mS3SaveState   = NULL;
+  mThunkPageAddr = 0ULL;
+  mInfoRecorded  = FALSE;
 
   if (gBS == NULL) {
     return;
@@ -144,7 +148,7 @@ T5810S3RecordInfoMarker (
   EFI_STATUS  Status;
   UINT32      Len;
 
-  if (mS3SaveState == NULL || Tag == NULL) {
+  if (mS3SaveState == NULL || Tag == NULL || mInfoRecorded) {
     return;
   }
 
@@ -156,6 +160,7 @@ T5810S3RecordInfoMarker (
                            (EFI_PHYSICAL_ADDRESS)(UINTN)Tag
                            );
   if (!EFI_ERROR (Status)) {
+    mInfoRecorded = TRUE;
     Ctx->Status.S3.InfoEntries++;
     Ctx->Status.S3.TotalEntries++;
   }
@@ -251,6 +256,14 @@ T5810S3QueueMsrWrite (
 }
 
 VOID
+T5810S3ResetMsrQueue (
+  VOID
+  )
+{
+  ZeroMem (&mPendingMsrs, sizeof (mPendingMsrs));
+}
+
+VOID
 T5810S3FinalizeMsrThunk (
   IN OUT T5810_DXE_CTX  *Ctx
   )
@@ -259,21 +272,27 @@ T5810S3FinalizeMsrThunk (
   EFI_PHYSICAL_ADDRESS  PageAddr;
   UINT8                 *NvsBuf;
   UINT32                TableAddr32;
+  BOOLEAN               AlreadyRegistered;
 
   if (mS3SaveState == NULL || mPendingMsrs.Count == 0U || gBS == NULL) {
     return;
   }
 
-  // Allocate 1 page of EfiACPIMemoryNVS strictly below 4 GiB for IA32 S3Resume.efi.
-  PageAddr = 0xFFFFFFFFULL;
-  Status   = gBS->AllocatePages (
-                    AllocateMaxAddress,
-                    EfiACPIMemoryNVS,
-                    1,
-                    &PageAddr
-                    );
-  if (EFI_ERROR (Status) || PageAddr == 0ULL || PageAddr >= 0x100000000ULL) {
-    return;
+  AlreadyRegistered = (BOOLEAN)(mThunkPageAddr != 0ULL);
+  if (AlreadyRegistered) {
+    PageAddr = mThunkPageAddr;
+  } else {
+    // Allocate 1 page of EfiACPIMemoryNVS strictly below 4 GiB for IA32 S3Resume.efi.
+    PageAddr = 0xFFFFFFFFULL;
+    Status   = gBS->AllocatePages (
+                      AllocateMaxAddress,
+                      EfiACPIMemoryNVS,
+                      1,
+                      &PageAddr
+                      );
+    if (EFI_ERROR (Status) || PageAddr == 0ULL || PageAddr >= 0x100000000ULL) {
+      return;
+    }
   }
 
   NvsBuf = (UINT8 *)(UINTN)PageAddr;
@@ -292,15 +311,20 @@ T5810S3FinalizeMsrThunk (
   } else
 #endif
   {
-  // Copy 61-byte IA32 code at +0x00 and patch TableAddr32 (+0x80) at offset +0x02.
-  CopyMem (NvsBuf, mIa32MsrReplayCode, sizeof (mIa32MsrReplayCode));
-  TableAddr32 = (UINT32)(PageAddr + 0x80ULL);
-  CopyMem (NvsBuf + 2, &TableAddr32, sizeof (UINT32));
+    // Copy 61-byte IA32 code at +0x00 and patch TableAddr32 (+0x80) at offset +0x02.
+    CopyMem (NvsBuf, mIa32MsrReplayCode, sizeof (mIa32MsrReplayCode));
+    TableAddr32 = (UINT32)(PageAddr + 0x80ULL);
+    CopyMem (NvsBuf + 2, &TableAddr32, sizeof (UINT32));
 
-  // Copy MSR replay table at +0x80.
-  CopyMem (NvsBuf + 0x80, &mPendingMsrs, sizeof (mPendingMsrs));
-
+    // Copy MSR replay table at +0x80.
+    CopyMem (NvsBuf + 0x80, &mPendingMsrs, sizeof (mPendingMsrs));
   }
+
+  if (AlreadyRegistered) {
+    Ctx->Status.S3.Ia32MsrRecordCount = mPendingMsrs.Count;
+    return;
+  }
+
   // Register via EFI_BOOT_SCRIPT_DISPATCH_OPCODE (0x08) — NEVER DISPATCH_2 (0x09).
   Status = mS3SaveState->Write (
                            mS3SaveState,
@@ -308,6 +332,7 @@ T5810S3FinalizeMsrThunk (
                            PageAddr
                            );
   if (!EFI_ERROR (Status)) {
+    mThunkPageAddr                    = PageAddr;
     Ctx->Status.S3.Ia32DispatchEntries++;
     Ctx->Status.S3.TotalEntries++;
     Ctx->Status.S3.Ia32ThunkAddress   = PageAddr;
